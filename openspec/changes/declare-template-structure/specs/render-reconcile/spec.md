@@ -2,19 +2,21 @@
 
 ### Requirement: 对账标识 SHALL 由声明 id 决定
 
-同步计划中的条目标识 SHALL 为 `blockId/slotId + 行序`，SHALL NOT 使用名字路径。老文档 stamp（名字路径）SHALL 通过归一化层映射到声明标识；映射不唯一时 SHALL 报 `V2_W_TEMPLATE_LAYOUT_IDENTITY_AMBIGUOUS` 并按「保留」处理，SHALL NOT 自动删除该死节点。
+每个章节 / 簇 / 条目的 stamp SHALL 携带 `lid`（`blockId/slotId` 或 `blockId/slotId#行序`），SHALL NOT 使用名字路径作为身份。老 stamp（无 `lid`）SHALL 通过归一化层识别槽位；无法归一化时按内容比对，SHALL NOT 因此批量误删。同一容器内出现重复 `lid` 时 SHALL 报 `V2_W_TEMPLATE_LAYOUT_IDENTITY_AMBIGUOUS` 并按「保留」处理。
+
+> 实施说明（2026-11-19）：`lid` 用于寻址、归属校验与歧义检测；「画布条目 ↔ md 条目」的配对键仍是「写回文本 + 条目类型」。原因是 md 侧没有行序身份，插入一行会让后续行序整体位移，纯身份配对会把「插入 1 行」判成「后续全部改文」。文本配对 + `lid` 归属约束是当前唯一能保证「两次同步零变更」的组合。
 
 #### Scenario: 新文档同步
 - **WHEN** 对声明化渲染产出的文档执行两次同步
 - **THEN** 两次 SHALL 均为 `changes: []` / `conflicts: []`
 
 #### Scenario: 老文档继续同步
-- **WHEN** 老文档（stamp 为名字路径）在声明化后执行同步
-- **THEN** 引擎 SHALL 归一化标识后完成对账，SHALL NOT 因标识变化产生批量误删
+- **WHEN** 老文档（stamp 无 `lid`）在声明化后执行同步
+- **THEN** 引擎 SHALL 回落到内容比对完成对账，SHALL NOT 因标识变化产生批量误删
 
 #### Scenario: 标识歧义
-- **WHEN** 老 stamp 的名字在部件中出现多处
-- **THEN** 该条目 SHALL 保留原状，并 emit 一条歧义警告（含名字与候选数量）
+- **WHEN** 同一容器里两个条目携带相同 `lid`
+- **THEN** 两条 SHALL 均保留，并 emit 一条歧义警告（含标识与上下文）
 
 ## ADDED Requirements
 

@@ -110,11 +110,41 @@ export interface InterfaceSection {
   isGlobalSpec: boolean;
 }
 
+/**
+ * `## 需求概述` 下的一条：`### 小标题` + 正文。
+ */
+export interface OverviewNote {
+  /** `### 小标题` 文本（已 trim） */
+  title: string;
+  /** 小标题下的正文（已 trim） */
+  body: string;
+}
+
+/** `## 修订记录` 表格的一行；列顺序可变，解析后按语义归一。 */
+export interface RevisionEntry {
+  date: string;
+  person: string;
+  content: string;
+  reason: string;
+}
+
+/** `## 审核情况` 的一行 `键名：值`。 */
+export interface ReviewEntry {
+  key: string;
+  value: string;
+}
+
 /** v2 IR 根。 */
 export interface DocIR {
   header: DocHeader;
   overview: DesignOverview;
   sections: InterfaceSection[];
+  /** `## 需求概述` 条目；无该段时为空数组。 */
+  overviewNotes: OverviewNote[];
+  /** `## 修订记录` 行；无该段时为空数组。 */
+  revisions: RevisionEntry[];
+  /** `## 审核情况` 键值行；无该段时为空数组。 */
+  review: ReviewEntry[];
 }
 
 // --- 错误码 ----------------------------------------------------------------
@@ -143,7 +173,11 @@ export const HARD_ERROR_CODES = {
   /** G2 — `####` 标题显示宽度 > 24 */
   H_GROUP_TITLE_LEN_OVERFLOW: 'V2_H_GROUP_TITLE_LEN_OVERFLOW',
   /** G3 — 同一簇内 `####` 标题重复（大小写不敏感） */
-  H_GROUP_TITLE_DUPLICATE: 'V2_H_GROUP_TITLE_DUPLICATE'
+  H_GROUP_TITLE_DUPLICATE: 'V2_H_GROUP_TITLE_DUPLICATE',
+  /** R1 — `## 修订记录` 段存在，但不是合法 Markdown 表格（无表头 / 无分隔行 / 行列数不一致） */
+  R1_REVISION_TABLE_INVALID: 'V2_R1_REVISION_TABLE_INVALID',
+  /** R2 — 修订表列不合规：缺四列之一，或出现未知名列 */
+  R2_REVISION_COLUMNS_INVALID: 'V2_R2_REVISION_COLUMNS_INVALID'
 } as const;
 
 export type HardErrorCode = (typeof HARD_ERROR_CODES)[keyof typeof HARD_ERROR_CODES];
@@ -181,8 +215,6 @@ export const SOFT_WARNING_CODES = {
   W_SCREENSHOT_FAILED: 'V2_W_SCREENSHOT_FAILED',
   /** render — 顶部部件里没有总览槽位，总览内容未写入 */
   W_OVERVIEW_SLOTS_MISSING: 'V2_W_OVERVIEW_SLOTS_MISSING',
-  /** 顶部部件缺「文档标题 / 设计师 / 需求组 / 单号 / 更新时间」某个槽位。 */
-  W_HEADER_SLOT_MISSING: 'V2_W_HEADER_SLOT_MISSING',
   /** render — 渲染产物与 IR 对不上，对应部分未打标记，之后无法同步 */
   W_STAMP_LAYOUT_MISMATCH: 'V2_W_STAMP_LAYOUT_MISMATCH',
   /** render — 打标记失败，文档可用但无法同步 */
@@ -293,7 +325,25 @@ export const SOFT_WARNING_CODES = {
    * 解析闸门松紧、渲染分支或契约文案有一处没跟上表。只告警不中断——渲染照旧，
    * 但按契约写的 md 可能被拒收、或产物与契约不符，排查从这里开始。
    */
-  W_CAPABILITY_CONTRACT_MISMATCH: 'V2_W_CAPABILITY_CONTRACT_MISMATCH'
+  W_CAPABILITY_CONTRACT_MISMATCH: 'V2_W_CAPABILITY_CONTRACT_MISMATCH',
+  /**
+   * markdown — `## 审核情况` 里的键在模板结构声明中没有对应槽位。
+   * 解析照常成功；该键在渲染期被忽略，所以提前提醒作者。
+   */
+  W_REVIEW_KEY_UNMAPPED: 'V2_W_REVIEW_KEY_UNMAPPED',
+  /** layout — 声明的槽位在实例里不存在（块级唯一来源，含旧 header 判定）。 */
+  W_TEMPLATE_LAYOUT_SLOT_MISSING: 'V2_W_TEMPLATE_LAYOUT_SLOT_MISSING',
+  /** layout — 部件里有节点未被任何声明使用（有数据也没地方写）。 */
+  W_TEMPLATE_LAYOUT_BLOCK_HIDDEN: 'V2_W_TEMPLATE_LAYOUT_BLOCK_HIDDEN',
+  /** layout — pack 里的声明仍是未确认草案。 */
+  W_TEMPLATE_LAYOUT_DRAFT_UNCONFIRMED: 'V2_W_TEMPLATE_LAYOUT_DRAFT_UNCONFIRMED',
+  /** reconcile — 同一容器里出现多个相同的 `blockId/slotId` 标识，无法唯一定位。 */
+  W_TEMPLATE_LAYOUT_IDENTITY_AMBIGUOUS: 'V2_W_TEMPLATE_LAYOUT_IDENTITY_AMBIGUOUS',
+  /**
+   * @deprecated 兼容别名：与 `W_TEMPLATE_LAYOUT_SLOT_MISSING` 同一判定、同一取值，
+   * 只为不破坏既有引用保留。
+   */
+  W_HEADER_SLOT_MISSING: 'V2_W_TEMPLATE_LAYOUT_SLOT_MISSING'
 } as const;
 
 export type SoftWarningCode =

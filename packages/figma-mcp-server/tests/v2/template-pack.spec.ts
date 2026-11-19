@@ -62,11 +62,16 @@ describe('parseTemplatePack', () => {
     expect(r.errors.join('\n')).toContain('unknown capability "badgeShape"');
   });
 
-  it('schema_version 不匹配报错', () => {
-    const r = parseTemplatePack({ schema_version: 2 });
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.errors.join('\n')).toContain('schema_version must be 1');
+  it('schema_version 越界报错；2 需要显式声明', () => {
+    const r3 = parseTemplatePack({ schema_version: 3 });
+    expect(r3.ok).toBe(false);
+    if (r3.ok) return;
+    expect(r3.errors.join('\n')).toContain('schema_version must be 1..2');
+
+    const r2 = parseTemplatePack({ schema_version: 2 });
+    expect(r2.ok).toBe(false);
+    if (r2.ok) return;
+    expect(r2.errors.join('\n')).toContain('schema_version 2 requires layout.blocks');
   });
 
   it('anchors 缺省可接受，给了也能解析', () => {

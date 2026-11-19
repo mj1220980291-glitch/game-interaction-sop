@@ -31,6 +31,8 @@ interface BlockDecl {
   table?: { template: string; columns: Record<string, string> };              // 表格列 → 槽位名
   roles?: { componentSetKey?: string; labelSlot: string; variants: Record<string, string> }; // 角色 → 变体
   badge?: { mode: 'container' | 'instance' | 'none'; container?: string; labelSlot?: string };
+  /** 标号计数策略，仅 repeat: 'clusters' 生效；默认 global（见 D12） */
+  numbering?: 'global' | 'per-section';
 }
 
 interface SlotDecl {
@@ -81,10 +83,10 @@ interface SlotDecl {
 UI：李四
 ```
 
-- 三段均可选；缺失时对应块**隐藏**（不保留模板占位文案）。
+- 三段均可选；缺失时对应块**不写入，保留模板源文案**（块可见、作占位），对账把该块当 foreign 保留（见 D9）。
 - 与 `## 设计总览` 并存：总览仍属 `overview` 能力（官方 1.14 形状）；概述是独立块，两者不互相替代。
 - 修订记录必须是 Markdown 表格（用户已定），首行为表头；列名固定为四列，顺序可任意但需齐全，缺列报硬错误。
-- 审核情况为 `键名：值` 行，键在声明里映射到槽位（不写死为「审核人 / UI」）。
+- 审核情况为 `键名：值` 行，键在声明里映射到槽位（不写死为「审核人 / UI」）；无声明槽位的键记软警告并忽略。
 
 ### D5｜编译期生成声明草案并写回 pack，人工确认
 
@@ -92,6 +94,7 @@ UI：李四
   - 已知形状（抬头 5 槽、章节、簇、配图槽…）按规则生成；
   - 结构外的块（跟进人 / 修订记录 / 审核 / 概述）按「frame 名 + 内部文本名」给出候选声明，标记 `draft: true`；
 - 草案写回 pack（`schema_version: 2`），`draft` 字段提示人工确认；确认后去掉 `draft`。
+- **确认走专用工具**（D13）：`figma_confirm_template_layout` 接受逐条修正（槽位改名 / 块改 part / 删块 / 加块）与 `accept` 清单，工具负责改 pack、清 `draft`、回写并返回 diff；人不手改 JSON。
 - 编译期校验：声明里出现的 `name` / `nodeId` 在部件中不存在 → 记 gap；渲染必失败的声明（如 `table` 无 `template`）→ verify 阶段硬失败。
 
 ### D6｜对账标识：`blockId/slotId + 行序`，老 stamp 归一化
@@ -112,13 +115,41 @@ UI：李四
 - 老 pack 走生成器路径；新编译产物走显式声明路径；两条路共用同一渲染器。
 - 真机回归范围：官方 1.14、蛋仔、燕云、旧稿清洗四套模板各跑「渲染 + 两次同步零变更」。
 
-## 待讨论（开发前需要确认）
+## 定案（2026-11-19 与用户逐条拍板，替代原文「待讨论」）
 
-1. **段落缺失时块的默认行为**：当前设计为「隐藏」。是否需要对某些块保留模板占位（例如审核情况未填时仍显示空表）？
-2. **表格行增删策略**：md 行数多于/少于模板行数时，是克隆/删除行（与正文条目同策略），还是固定行数只覆盖？建议与正文一致。
-3. **同一部件复用**：多个 block 指向同一 `componentKey`（如顶部三块共用抬头部件）是否允许？建议允许，但声明里必须给不同 `id`。
-4. **`repeat: clusters` 的编号/标号落点**：`badge.instance` 形态下，序号实例在标题块内，位置由部件决定；是否需要声明「编号是否随簇序号」以外的编号策略（如章节内连续）？
-5. **声明草案的人工确认流程**：是「编译输出 draft → 人改 pack → 再跑 verify」，还是提供单独的 `confirm` 阶段工具？
+> 缺失的真实来源只有四类：老格式 md（无新三段）、内容本来就为空、人漏写、格式非法。第四类走硬错误，不做占位。
+
+### D9｜段落缺失 → 不写入、保留模板源文案
+
+- 块始终存在（源模板自带文案），引擎对该块**零写入**；不克隆、不清空、不改文字。
+- 对账把该块标为 `foreign`/`placeholder`，不参与比对，也不会被自动同步清掉（与燕云 `状态说明` 的 foreign preserved 同机制）。
+- 草案生成时，结构外块（跟进人 / 修订记录 / 审核 / 需求概述）默认按此策略；如需真正隐藏，后续按需加 `whenEmpty` 字段（首版不做）。
+- 影响：`template-structure-declaration` 的「无数据 → 隐藏且不留占位文案」改为「保留占位」；`template-render` 的 `BLOCK_HIDDEN` 诊断语义收窄为「有数据但无声明」与「声明有但节点缺失」。
+
+### D10｜表格行数 = md 行数（克隆 / 删除行）
+
+- 以表内首个数据行为行模板：md 行多则克隆追加，行少则删除多余模板行。
+- 与正文 `list` 条目同策略；对账标识 = `blockId + 行序`，因此增删只影响尾部。
+- 只覆盖不增删的「固定行数」模式不提供。
+
+### D11｜多 block 可复用同一部件，槽位不得重叠
+
+- 同 `componentKey` 可挂多个 block，`id` 必须唯一。
+- 两个 block 解析到同一节点（`name` 归一化后或 `nodeId` 相同）→ 编译期硬错误（`V2_E_TEMPLATE_LAYOUT_SLOT_CONFLICT`），避免双写。
+
+### D12｜标号支持每章重置
+
+- `BlockDecl.numbering: 'per-section' | 'global'`，默认 `per-section`（= 现有 `badgeCount` 行为：每章从 1 重启）。
+- `global` 时整篇连续计数（跨章节累加）；与 `badge.mode`（`container` / `instance` / `none`）正交。
+- 首版不做自定义格式串（`01` / `1-1` / `A`），需要时按 `schema_version` 演进追加。
+
+> 2026-11-19 实施中发现：现有 `placeBadges` 的编号是 `i + 1`（每章重置），因此「等价声明」的默认值必须是 `per-section`，否则阶段 3 的等价性测试必然失败。决策 4 的「默认 global」按现状纠正为「默认 per-section，global 可选」。
+
+### D13｜草案确认走专用工具
+
+- 新增 MCP 工具 `figma_confirm_template_layout`：入参为修正指令（`accept` / `setSlot` / `setPart` / `removeBlock` / `addBlock`），出参为改后的 `layout.blocks` 与 diff。
+- 工具内做 D11 的槽位重叠校验与 `validateLayout()`；通过后清 `draft` 写回 pack。
+- `phase=verify` 对残留 `draft` 只告警（`V2_W_TEMPLATE_LAYOUT_DRAFT_UNCONFIRMED`），不阻塞已有流水线。
 
 ## 风险
 

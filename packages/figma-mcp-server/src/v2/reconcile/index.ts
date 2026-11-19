@@ -525,6 +525,9 @@ async function renderScratch(
   const scratchIr: DocIR = {
     header: { ...ir.header, title: SCRATCH_ROOT_NAME },
     overview: ir.overview,
+    overviewNotes: ir.overviewNotes,
+    revisions: ir.revisions,
+    review: ir.review,
     sections: plan.scratchSections.map((s, p) => ({
       ...ir.sections[s]!,
       index: pad2(p + 1),

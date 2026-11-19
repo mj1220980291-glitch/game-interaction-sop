@@ -10,7 +10,16 @@
  * NOT in here on purpose — it travels with the cloned components.
  */
 
+import {
+  LAYOUT_SCHEMA_VERSION,
+  validateLayout,
+  type LayoutDecl
+} from './layout-schema.js';
+
 export const TEMPLATE_PACK_SCHEMA_VERSION = 1;
+
+/** 最高可加载版本：2 = 带显式 `layout.blocks` 声明。老包（1）永久兼容。 */
+export const TEMPLATE_PACK_SCHEMA_VERSION_MAX = 2;
 
 // --- capabilities --------------------------------------------------------
 
@@ -160,6 +169,11 @@ export interface TemplatePack {  schema_version: number;
    * 一起分发；解析优先级包 > 用户配置。
    */
   roleBlock?: PackRoleBlock;
+  /**
+   * 结构声明（`schema_version: 2`）。缺省时由 `generateLayout(capabilities)`
+   * 生成等价声明，两条路径走同一套渲染。
+   */
+  layout?: LayoutDecl;
   /** Relative path of the human-readable writing contract. */
   mdContract?: string;
 }
@@ -314,10 +328,44 @@ export function parseTemplatePack(raw: unknown): ParseTemplatePackResult {
   }
 
   const version = raw['schema_version'];
-  if (version !== TEMPLATE_PACK_SCHEMA_VERSION) {
+  if (
+    typeof version !== 'number' ||
+    version < TEMPLATE_PACK_SCHEMA_VERSION ||
+    version > TEMPLATE_PACK_SCHEMA_VERSION_MAX
+  ) {
     errors.push(
-      `schema_version must be ${TEMPLATE_PACK_SCHEMA_VERSION} (got ${JSON.stringify(version)})`
+      `schema_version must be ${TEMPLATE_PACK_SCHEMA_VERSION}..${TEMPLATE_PACK_SCHEMA_VERSION_MAX} (got ${JSON.stringify(version)})`
     );
+  }
+
+  // layout（结构声明，v2 起显式带；v1 允许缺省）
+  let layout: LayoutDecl | undefined;
+  const rawLayout = raw['layout'];
+  if (rawLayout !== undefined) {
+    if (!isRecord(rawLayout)) {
+      errors.push('layout must be an object');
+    } else if (rawLayout['schemaVersion'] !== LAYOUT_SCHEMA_VERSION) {
+      errors.push(
+        `layout.schemaVersion must be ${LAYOUT_SCHEMA_VERSION} (got ${JSON.stringify(rawLayout['schemaVersion'])})`
+      );
+    } else if (!Array.isArray(rawLayout['blocks'])) {
+      errors.push('layout.blocks must be an array');
+    } else {
+      const candidate = {
+        schemaVersion: LAYOUT_SCHEMA_VERSION,
+        blocks: rawLayout['blocks']
+      } as LayoutDecl;
+      const validation = validateLayout(candidate);
+      if (!validation.ok) {
+        for (const issue of validation.errors) {
+          errors.push(`layout: ${issue.code} ${issue.message}`);
+        }
+      } else {
+        layout = candidate;
+      }
+    }
+  } else if (version === 2) {
+    errors.push('schema_version 2 requires layout.blocks');
   }
 
   // capabilities
@@ -426,11 +474,12 @@ export function parseTemplatePack(raw: unknown): ParseTemplatePackResult {
   }
 
   const pack: TemplatePack = {
-    schema_version: TEMPLATE_PACK_SCHEMA_VERSION,
+    schema_version: typeof version === 'number' ? version : TEMPLATE_PACK_SCHEMA_VERSION,
     components,
     capabilities,
     anchors
   };
+  if (layout) pack.layout = layout;
   if (docBackground) pack.docBackground = docBackground;
   const geometry = parseGeometry(raw['geometry'], warnings);
   if (geometry) pack.geometry = geometry;

@@ -58,15 +58,51 @@ pack SHALL 通过 `layout.blocks` 声明文档结构：每个 block SHALL 声明
 
 ### Requirement: 新增顶部块 SHALL 可由 md 提供数据
 
-声明中类型为 `list`（来源 `overview`）与 `table`（修订记录）的块 SHALL 从 md 新增段读取数据并按行序填充；数据缺失时 SHALL 隐藏该块（见 markdown-v2-contract）。
+声明中类型为 `list`（来源 `overview`）与 `table`（修订记录）的块 SHALL 从 md 新增段读取数据并按行序填充。数据缺失时 SHALL 对该块零写入（不克隆、不清空、不改文字），产物 SHALL 保留模板源文案作为占位；对账 SHALL 将该块视为 foreign 保留，SHALL NOT 自动删除或改写。
 
 #### Scenario: 修订记录多行
 - **WHEN** md 的 `## 修订记录` 表格有 3 行数据，模板行模板只有 1 行
 - **THEN** 渲染 SHALL 克隆行到 3 行，并按表头列名映射到声明中的列槽位
 
+#### Scenario: 模板行多于数据行
+- **WHEN** md 修订表有 2 行数据，模板表有 4 行
+- **THEN** 渲染 SHALL 删除多余 2 行模板行，产物行数 SHALL 等于 2
+
 #### Scenario: 无数据
 - **WHEN** md 没有 `## 需求概述` 段
-- **THEN** 对应块 SHALL 隐藏，SHALL NOT 在产物里留下模板占位文案
+- **THEN** 渲染 SHALL 不写入对应块，产物 SHALL 保留模板源文案，对账 SHALL 将其标为 foreign 并保留
+
+### Requirement: 多个 block MAY 复用同一部件
+
+多个 block MAY 指向同一 `componentKey`；每个 block 的 `id` SHALL 唯一。两个 block 解析到同一节点（`name` 归一化后或 `nodeId` 相同）时，校验 SHALL 报硬错误 `V2_E_TEMPLATE_LAYOUT_SLOT_CONFLICT`。
+
+#### Scenario: 槽位重叠
+- **WHEN** `top-header` 与 `top-review` 都声明槽位 `name: "负责人"`
+- **THEN** 编译期 SHALL 失败，错误信息 SHALL 给出两个 block 的 id 与重叠槽位名
+
+### Requirement: 标号编号策略 SHALL 可声明
+
+`repeat: 'clusters'` 的 block MAY 声明 `numbering`：`per-section`（默认，每章从 1 重启，等价现有行为）或 `global`（整篇连续）。声明 SHALL 与 `badge.mode` 正交（`container` / `instance` / `none` 均适用）。首版 SHALL NOT 支持自定义格式串。
+
+#### Scenario: 每章重置（默认）
+- **WHEN** 声明未写 `numbering`，文档有 2 章各 3 簇
+- **THEN** 渲染出的标号 SHALL 为 `1 2 3` / `1 2 3`，与现有 `badgeCount` 行为一致
+
+#### Scenario: 整篇连续
+- **WHEN** 声明 `numbering: global`，文档有 2 章各 3 簇
+- **THEN** 渲染出的标号 SHALL 为 `1 2 3` / `4 5 6`
+
+### Requirement: 声明草案确认 SHALL 由专用工具完成
+
+草案确认 SHALL 通过 `figma_confirm_template_layout` 工具完成：工具接收修正指令（`accept` / `setSlot` / `setPart` / `removeBlock` / `addBlock`），SHALL 执行同一套 `validateLayout()` 校验与槽位重叠校验，通过后清除 `draft` 并写回 pack，返回修改 diff。`phase=verify` 对残留 `draft` SHALL 只发 `V2_W_TEMPLATE_LAYOUT_DRAFT_UNCONFIRMED` 警告且 SHALL NOT 失败。
+
+#### Scenario: 确认草案
+- **WHEN** pack 中某 block 带 `draft: true`，调用工具 `accept` 该 block
+- **THEN** 该 block 的 `draft` SHALL 被移除，pack 写回成功，返回值 SHALL 含前后 diff
+
+#### Scenario: 确认时槽位冲突
+- **WHEN** 确认请求引入与已有 block 重叠的槽位
+- **THEN** 工具 SHALL 拒绝并返回 `V2_E_TEMPLATE_LAYOUT_SLOT_CONFLICT`，pack SHALL 保持不变
 
 ### Requirement: 告警 SHALL 有单一来源
 

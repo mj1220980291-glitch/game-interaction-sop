@@ -21,6 +21,7 @@ import {
   type TemplatePack
 } from './template/schema.js';
 import { SOFT_WARNING_CODES, type SoftWarning } from './ir.js';
+import { validateLayout } from './template/layout-schema.js';
 
 export type { CapabilityKey };
 
@@ -360,10 +361,48 @@ export function checkCapabilityContract(
   observed: ObservedBehavior = {}
 ): SoftWarning[] {
   const caps = 'capabilities' in pack ? pack.capabilities : pack;
-  return capabilityContractMismatches(caps, observed).map((m) => ({
+  const out: SoftWarning[] = capabilityContractMismatches(caps, observed).map((m) => ({
     code: SOFT_WARNING_CODES.W_CAPABILITY_CONTRACT_MISMATCH,
     message:
       `能力契约自检：${m.key}=${m.value} 期望「${m.expected}」，实际「${m.actual}」。` +
       '本次按实现继续渲染；按契约写的 md 可能被拒收或产物与契约不符，检查 capability-contract.ts 与对应消费点。'
   }));
+  if ('layout' in pack && pack.layout) out.push(...layoutContractWarnings(pack, pack.layout));
+  return out;
+}
+
+/**
+ * 声明 ↔ 实现自检：声明能不能真的被渲染出来。
+ *
+ * 只看三件事：声明自检是否通过、声明的部件是否有对应 component key、
+ * 草案是否还没确认。不比对「显式声明 vs 能力表」——人工改过的声明本来就
+ * 允许与能力取值不同（D1：声明是唯一运行时路径）。
+ */
+function layoutContractWarnings(
+  pack: TemplatePack,
+  layout: NonNullable<TemplatePack['layout']>
+): SoftWarning[] {
+  const out: SoftWarning[] = [];
+  const validation = validateLayout(layout);
+  for (const issue of validation.errors) {
+    out.push({
+      code: SOFT_WARNING_CODES.W_CAPABILITY_CONTRACT_MISMATCH,
+      message: `结构声明自检：${issue.code} ${issue.message}${issue.blockId ? `（块 ${issue.blockId}）` : ''}`
+    });
+  }
+  for (const block of layout.blocks) {
+    if (pack.components[block.part]) continue;
+    out.push({
+      code: SOFT_WARNING_CODES.W_CAPABILITY_CONTRACT_MISMATCH,
+      message: `结构声明自检：块「${block.id}」用的是「${block.part}」部件，但 pack 没有这个 component key`
+    });
+  }
+  const drafts = layout.blocks.filter((b) => b.draft === true).map((b) => b.id);
+  if (drafts.length > 0) {
+    out.push({
+      code: SOFT_WARNING_CODES.W_TEMPLATE_LAYOUT_DRAFT_UNCONFIRMED,
+      message: `结构声明还有 ${drafts.length} 个未确认草案：${drafts.join(' / ')}——确认后请删掉 draft 标记`
+    });
+  }
+  return out;
 }

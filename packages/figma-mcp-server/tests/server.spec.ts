@@ -48,6 +48,7 @@ describe('mcp server — tool registration', () => {
     expect(names).toEqual([
       'audit_template_pack',
       'figma_compile_template',
+      'figma_confirm_template_layout',
       'figma_probe_template',
       'get_skill_requirements',
       'render_v2_markdown_to_figma',

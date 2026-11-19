@@ -23,6 +23,7 @@ import { loadTemplatePack } from '../template-config.js';
 import { intake, type IntakeCheck } from './intake.js';
 import { ensureBadgeContainer, ensureBadgeMaster } from './badge-container.js';
 import { buildTemplatePack, verifyPublished, type ComponentKeys } from './backfill.js';
+import { draftLayout } from './layout-draft.js';
 import type { CompileGap } from './errors.js';
 import { buildWeightMap, COMPILE_FONT_FAMILY } from './font-normalize.js';
 import { buildParts, PART_LABELS, planParts, type PartName } from './parts.js';
@@ -268,6 +269,21 @@ async function verifyPhase(raw: CompileInput): Promise<CompileReport> {
     });
   }
 
+  // 结构声明草案：以能力等价声明为基线，再识别顶部结构外块（全部 draft）。
+  // 读不到部件（桥抖）时跳过草案，不因此让 verify 失败。
+  const capsForLayout = input.capabilities ?? { ...DEFAULT_CAPABILITIES };
+  const layoutDraft = libraryBackend && verified.top
+    ? await stage('verify.layout', async () => {
+        try {
+          const { nodes } = await libraryBackend.scanSubtree(verified.top!, 20000);
+          return draftLayout({ caps: capsForLayout, topNodes: nodes });
+        } catch {
+          return undefined;
+        }
+      })
+    : undefined;
+  if (layoutDraft) geoGaps.push(...layoutDraft.gaps);
+
   const pack = buildTemplatePack({
     project: input.project,
     source: {
@@ -276,8 +292,9 @@ async function verifyPhase(raw: CompileInput): Promise<CompileReport> {
       ...(input.expectedFingerprint ? { fingerprint: input.expectedFingerprint } : {})
     },
     components: verified,
-    capabilities: input.capabilities ?? { ...DEFAULT_CAPABILITIES },
+    capabilities: capsForLayout,
     anchors: {},
+    ...(layoutDraft ? { layout: layoutDraft.layout } : {}),
     ...(input.docBackground ? { docBackground: input.docBackground } : {}),
     ...(geometry ? { geometry } : {}),
     mdContract: MD_CONTRACT_RELATIVE_PATH

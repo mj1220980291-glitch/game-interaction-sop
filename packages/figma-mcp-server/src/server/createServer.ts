@@ -46,6 +46,15 @@ import {
   type FigmaBackend as V2FigmaBackend
 } from '../v2/index.js';
 import { parseBadgeAnchors } from '../v2/badge-anchor.js';
+import {
+  LAYOUT_WRITE_CODES,
+  clearDraft,
+  pickLayoutOrFail,
+  readRawPack,
+  writeLayoutToPackFile,
+  type LayoutDiffEntry
+} from '../v2/template/pack-write.js';
+import type { BlockDecl, SlotDecl } from '../v2/template/layout-schema.js';
 import { checkPhase1Signoff } from '../v2/phase1-signoff.js';
 import { ENGINE_VERSION, REQUIRED_SKILL_VERSION } from '../v2/version.js';
 
@@ -901,6 +910,193 @@ export function buildNativeTools(opts: CreateServerOptions = {}): NativeToolDef[
     }
   };
 
+  const confirmTemplateLayoutTool: NativeToolDef = {
+    tool: {
+      name: 'figma_confirm_template_layout',
+      description:
+        '【只写模板包文件，不写画布】确认编译期生成的 `layout.blocks` 草案：' +
+        'accept 清 draft；setSlot 改/删槽位；setPart 改部件；removeBlock / addBlock 增删块。' +
+        '全部操作过一遍 `validateLayout()`（id 唯一、槽位 name|nodeId 二选一、跨块槽位不重叠）。' +
+        '通过后写回 template.json（只改 schema_version 与 layout，其它字段原样保留）。' +
+        '返回：{ ok, path, layout, diff }；校验失败返回 { ok:false, code, message }，文件不动。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '模板包绝对路径；不给则按渲染查找顺序定位' },
+          project: { type: 'string', description: '项目名（等价于 GISOP_PROJECT）' },
+          accept: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '确认的 block id 列表：只清除对应块的 draft'
+          },
+          setSlot: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                blockId: { type: 'string' },
+                slotId: { type: 'string' },
+                kind: { type: 'string', enum: ['text', 'instance', 'group'] },
+                name: { type: 'string' },
+                nodeId: { type: 'string' },
+                source: { type: 'string' },
+                remove: { type: 'boolean', description: 'true = 删除该槽位' }
+              },
+              required: ['blockId', 'slotId']
+            }
+          },
+          setPart: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                blockId: { type: 'string' },
+                part: { type: 'string', enum: ['top', 'chapter', 'cluster', 'footer'] }
+              },
+              required: ['blockId', 'part']
+            }
+          },
+          removeBlock: { type: 'array', items: { type: 'string' } },
+          addBlock: {
+            type: 'array',
+            items: { type: 'object', description: '完整的 BlockDecl（会过 validateLayout）' }
+          }
+        }
+      } as unknown as Tool['inputSchema']
+    },
+    handler: async (args) => {
+      try {
+        const pathArg = typeof args?.path === 'string' ? args.path : undefined;
+        const project = typeof args?.project === 'string' ? args.project : undefined;
+        const env = project ? { ...process.env, GISOP_PROJECT: project } : process.env;
+
+        let located: { path: string; origin: string };
+        if (pathArg) {
+          located = { path: pathArg, origin: 'explicit' };
+        } else {
+          const resolution = resolvePackWithTrace({ env });
+          if (!resolution.hit) {
+            return jsonResult({
+              ok: false,
+              code: 'V2_TEMPLATE_PACK_MISSING',
+              candidates: resolution.candidates
+            });
+          }
+          located = { path: resolution.hit.path, origin: resolution.hit.origin };
+        }
+        // 引擎包内的基线包是只读资产，改它等于改安装目录。
+        if (located.origin === 'bundled-project' || located.origin === 'bundled-default') {
+          return jsonResult({
+            ok: false,
+            code: 'V2_TEMPLATE_PACK_READONLY',
+            path: located.path,
+            hint: '基线包不能改；先在项目根建 .interaction-sop/template.json 或在 pack 里复制一份'
+          });
+        }
+
+        const parsed = parseTemplatePack(readRawPack(located.path));
+        if (!parsed.ok) {
+          return jsonResult({
+            ok: false,
+            code: 'V2_TEMPLATE_PACK_INVALID',
+            path: located.path,
+            errors: parsed.errors
+          });
+        }
+        const layout = pickLayoutOrFail(parsed.pack);
+
+        const diff: LayoutDiffEntry[] = [];
+        const touched = new Set<string>();
+        const blocks = layout.blocks;
+        const blockOf = (id: string): BlockDecl => {
+          const block = blocks.find((b) => b.id === id);
+          if (!block) {
+            throw Object.assign(new Error(`没有 id 为「${id}」的块`), {
+              code: LAYOUT_WRITE_CODES.INVALID
+            });
+          }
+          return block;
+        };
+        const strings = (v: unknown): string[] =>
+          Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+        const objects = (v: unknown): Array<Record<string, unknown>> =>
+          Array.isArray(v)
+            ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+            : [];
+
+        for (const id of strings(args?.accept)) {
+          touched.add(id);
+          blockOf(id);
+          diff.push({ action: 'accept', blockId: id });
+        }
+
+        for (const op of objects(args?.setSlot)) {
+          const blockId = String(op.blockId ?? '');
+          const slotId = String(op.slotId ?? '');
+          const block = blockOf(blockId);
+          touched.add(blockId);
+          if (op.remove === true) {
+            delete block.slots?.[slotId];
+            diff.push({ action: 'removeSlot', blockId, slotId });
+            continue;
+          }
+          const slot: SlotDecl = {
+            kind: (op.kind as SlotDecl['kind']) ?? block.slots?.[slotId]?.kind ?? 'text',
+            ...(typeof op.name === 'string' ? { name: op.name } : {}),
+            ...(typeof op.nodeId === 'string' ? { nodeId: op.nodeId } : {}),
+            source: typeof op.source === 'string' ? op.source : block.slots?.[slotId]?.source ?? ''
+          };
+          block.slots = { ...(block.slots ?? {}), [slotId]: slot };
+          diff.push({ action: 'setSlot', blockId, slotId });
+        }
+
+        for (const op of objects(args?.setPart)) {
+          const blockId = String(op.blockId ?? '');
+          const block = blockOf(blockId);
+          block.part = op.part as BlockDecl['part'];
+          touched.add(blockId);
+          diff.push({ action: 'setPart', blockId });
+        }
+
+        for (const id of strings(args?.removeBlock)) {
+          const block = blockOf(id);
+          touched.add(id);
+          const at = blocks.indexOf(block);
+          if (at >= 0) blocks.splice(at, 1);
+          diff.push({ action: 'removeBlock', blockId: id });
+        }
+
+        for (const op of objects(args?.addBlock)) {
+          const block = op as unknown as BlockDecl;
+          if (typeof block.id !== 'string' || block.id.length === 0) {
+            throw Object.assign(new Error('addBlock 缺少 id'), {
+              code: LAYOUT_WRITE_CODES.INVALID
+            });
+          }
+          blocks.push({ ...block, draft: false });
+          touched.add(block.id);
+          diff.push({ action: 'addBlock', blockId: block.id });
+        }
+
+        clearDraft(blocks, touched);
+        const written = writeLayoutToPackFile(located.path, layout);
+        return jsonResult({
+          ok: true,
+          path: written.path,
+          schema_version: written.pack.schema_version,
+          layout,
+          diff
+        });
+      } catch (e) {
+        const err = e as Error & { code?: string };
+        if (err.code?.startsWith('V2_E_TEMPLATE_LAYOUT')) {
+          return jsonResult({ ok: false, code: err.code, message: err.message });
+        }
+        return errorResult(err.code ?? ServerErrorCodes.INTERNAL_ERROR, err.message);
+      }
+    }
+  };
+
   return [
     validateV2Markdown,
     renderV2MarkdownTool,
@@ -908,7 +1104,8 @@ export function buildNativeTools(opts: CreateServerOptions = {}): NativeToolDef[
     probeTemplateTool,
     compileTemplateTool,
     getSkillRequirementsTool,
-    auditTemplatePackTool
+    auditTemplatePackTool,
+    confirmTemplateLayoutTool
   ];
 }
 

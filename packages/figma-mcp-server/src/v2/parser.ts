@@ -28,7 +28,10 @@ import {
   type DesignOverview,
   type HardError,
   type InterfaceSection,
+  type OverviewNote,
   type ParseResult,
+  type ReviewEntry,
+  type RevisionEntry,
   type SemanticCluster,
   type SoftWarning
 } from './ir.js';
@@ -64,18 +67,28 @@ export function parseV2(markdown: string, opts?: ParseV2Opts): ParseResult {
   const errors: HardError[] = [];
   const warnings: SoftWarning[] = [];
 
+  // 0) 可选顶部段：先摘掉，避免它们混进章节 scope（行号保持不变）
+  const optional = extractOptionalSections(lines, errors, warnings, opts);
+
   // 1) Header
-  const header = parseHeader(lines, errors);
+  const header = parseHeader(optional.lines, errors);
 
   // 2) Overview
-  const overview = parseOverview(lines, errors, opts);
+  const overview = parseOverview(optional.lines, errors, opts);
 
   // 3) Sections
-  const sections = parseSections(lines, errors, warnings, opts);
+  const sections = parseSections(optional.lines, errors, warnings, opts);
 
   const ir: DocIR | undefined =
     header && overview && sections
-      ? { header, overview, sections }
+      ? {
+          header,
+          overview,
+          sections,
+          overviewNotes: optional.overviewNotes,
+          revisions: optional.revisions,
+          review: optional.review
+        }
       : undefined;
 
   return {
@@ -84,6 +97,179 @@ export function parseV2(markdown: string, opts?: ParseV2Opts): ParseResult {
     errors,
     warnings
   };
+}
+
+// --- 可选顶部段（需求概述 / 修订记录 / 审核情况） ---------------------------
+
+const OPTIONAL_SECTION_RE = /^##\s+(需求概述|修订记录|审核情况)\s*$/;
+
+const REVISION_COLUMNS = ['修订日期', '修订人', '修订内容', '修订原因'] as const;
+
+type RevisionColumn = (typeof REVISION_COLUMNS)[number];
+
+interface OptionalSections {
+  /** 三段内容已置空后的行数组，行号与原文一致。 */
+  lines: string[];
+  overviewNotes: OverviewNote[];
+  revisions: RevisionEntry[];
+  review: ReviewEntry[];
+}
+
+/**
+ * 摘出三段可选内容，并把它们在原文里的行置空。
+ *
+ * 置空而不是删除：`parseHeader` / `parseSections` 都按行号报错，删行会让
+ * 错误行号整体错位。
+ */
+function extractOptionalSections(
+  lines: string[],
+  errors: HardError[],
+  warnings: SoftWarning[],
+  opts?: ParseV2Opts
+): OptionalSections {
+  const stripped = [...lines];
+  const out: OptionalSections = {
+    lines: stripped,
+    overviewNotes: [],
+    revisions: [],
+    review: []
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const m = OPTIONAL_SECTION_RE.exec((lines[i] ?? '').trim());
+    if (!m) continue;
+    const title = m[1] as '需求概述' | '修订记录' | '审核情况';
+
+    let end = i + 1;
+    while (end < lines.length && !/^##\s+/.test(lines[end] ?? '')) end++;
+    const body = lines.slice(i + 1, end);
+
+    if (title === '需求概述') {
+      out.overviewNotes.push(
+        ...collectThreeHashSubsections(body).map((s) => ({ title: s.title, body: s.body }))
+      );
+    } else if (title === '修订记录') {
+      out.revisions.push(...parseRevisionTable(body, i + 1, errors));
+    } else {
+      out.review.push(...parseReviewLines(body, i + 1, warnings, opts));
+    }
+
+    for (let k = i; k < end; k++) stripped[k] = '';
+    i = end - 1;
+  }
+
+  return out;
+}
+
+/** `| a | b |` → `['a','b']`；行内没有竖线时返回空数组。 */
+function tableCells(line: string): string[] {
+  const t = line.trim();
+  if (!t.includes('|')) return [];
+  return t
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
+function isTableSeparator(cells: string[]): boolean {
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+}
+
+function parseRevisionTable(
+  body: string[],
+  sectionLine: number,
+  errors: HardError[]
+): RevisionEntry[] {
+  const rows = body
+    .map((raw, offset) => ({ cells: tableCells(raw), line: sectionLine + offset }))
+    .filter((r) => r.cells.length > 0);
+
+  if (rows.length === 0) {
+    errors.push({
+      code: HARD_ERROR_CODES.R1_REVISION_TABLE_INVALID,
+      message: '`## 修订记录` 下必须是 Markdown 表格（首行表头，次行分隔线）',
+      line: sectionLine
+    });
+    return [];
+  }
+
+  const header = rows[0]!;
+  const columns = header.cells;
+  const unknown = columns.filter((c) => !(REVISION_COLUMNS as readonly string[]).includes(c));
+  const missing = REVISION_COLUMNS.filter((c) => !columns.includes(c));
+  const duplicated = columns.filter((c, idx) => columns.indexOf(c) !== idx);
+  if (unknown.length > 0 || missing.length > 0 || duplicated.length > 0) {
+    const parts: string[] = [];
+    if (missing.length > 0) parts.push(`缺少 ${missing.join(' / ')}`);
+    if (unknown.length > 0) parts.push(`未知列 ${unknown.join(' / ')}`);
+    if (duplicated.length > 0) parts.push(`重复列 ${duplicated.join(' / ')}`);
+    errors.push({
+      code: HARD_ERROR_CODES.R2_REVISION_COLUMNS_INVALID,
+      message: `\`## 修订记录\` 表头必须含且仅含 ${REVISION_COLUMNS.join(' / ')}；${parts.join('；')}`,
+      line: header.line
+    });
+    return [];
+  }
+
+  const separator = rows[1];
+  if (!separator || !isTableSeparator(separator.cells)) {
+    errors.push({
+      code: HARD_ERROR_CODES.R1_REVISION_TABLE_INVALID,
+      message: '`## 修订记录` 表头下缺少 Markdown 分隔行（如 `|---|---|---|---|`）',
+      line: separator?.line ?? header.line
+    });
+    return [];
+  }
+
+  const indexOf = (column: RevisionColumn): number => columns.indexOf(column);
+  const revisions: RevisionEntry[] = [];
+  for (const row of rows.slice(2)) {
+    if (isTableSeparator(row.cells)) continue;
+    if (row.cells.length !== columns.length) {
+      errors.push({
+        code: HARD_ERROR_CODES.R1_REVISION_TABLE_INVALID,
+        message: `\`## 修订记录\` 第 ${row.line} 行有 ${row.cells.length} 列，表头是 ${columns.length} 列`,
+        line: row.line
+      });
+      continue;
+    }
+    revisions.push({
+      date: row.cells[indexOf('修订日期')] ?? '',
+      person: row.cells[indexOf('修订人')] ?? '',
+      content: row.cells[indexOf('修订内容')] ?? '',
+      reason: row.cells[indexOf('修订原因')] ?? ''
+    });
+  }
+  return revisions;
+}
+
+function parseReviewLines(
+  body: string[],
+  sectionLine: number,
+  warnings: SoftWarning[],
+  opts?: ParseV2Opts
+): ReviewEntry[] {
+  const out: ReviewEntry[] = [];
+  const known = opts?.knownReviewKeys;
+  body.forEach((raw, offset) => {
+    const t = raw.trim();
+    if (t.length === 0) return;
+    const m = /^([^：:]+)[：:]\s*(.*)$/.exec(t);
+    if (!m) return;
+    const key = (m[1] ?? '').trim();
+    if (key.length === 0) return;
+    out.push({ key, value: (m[2] ?? '').trim() });
+    if (known && !known.includes(key)) {
+      warnings.push({
+        code: SOFT_WARNING_CODES.W_REVIEW_KEY_UNMAPPED,
+        message: `\`## 审核情况\` 的键「${key}」在模板结构声明里没有对应槽位，渲染时会被忽略`,
+        line: sectionLine + offset,
+        context: '审核情况'
+      });
+    }
+  });
+  return out;
 }
 
 // --- Header --------------------------------------------------------------
@@ -398,6 +584,11 @@ export interface ParseV2Opts extends ParseClustersOpts {
   roleLineOptional?: boolean;
   /** `roleAnnotation = none`：写了 `@角色` 也没有意义，只给软警告。 */
   roleLineIgnored?: boolean;
+  /**
+   * 结构声明里「审核情况」可映射的键名。给了才校验：不在清单里的键记
+   * `V2_W_REVIEW_KEY_UNMAPPED`；不给视为未知（老调用方不产生新告警）。
+   */
+  knownReviewKeys?: string[];
 }
 
 function parseClusters(

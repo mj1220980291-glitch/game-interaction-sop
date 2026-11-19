@@ -30,6 +30,7 @@ import {
   type SectionStamp,
   type SlotRole
 } from '../../reconcile/stamp.js';
+import { formatIdentity } from '../../reconcile/layout-identity.js';
 
 export interface PartsItemLayout {
   nodeId: string;
@@ -62,6 +63,8 @@ export interface PartsDocLayout {
   /** 顶部部件：里面的头部槽位要按 `header.*` 打标，否则头部同步不了。 */
   topNodeId?: string;
   footerNodeId?: string;
+  /** 声明里的块 id：打标时写 `blockId/slotId#行序` 标识用。 */
+  blocks?: { chapter: string; cluster: string };
   sections: PartsSectionLayout[];
 }
 
@@ -110,6 +113,11 @@ export function clusterItems(nodes: NodeInfo[], clusterId: string, rolePrefix = 
   return out;
 }
 
+/** 条目类型 → 声明槽位 id（打标标识用）。 */
+export function slotIdForItemType(t: ItemType): string {
+  return t === 'rule' ? 'bullet' : t === 'figure' ? 'figure' : t === 'subtitle' ? 'group' : 'roles';
+}
+
 export async function stampPartsDoc(
   backend: FigmaBackend,
   layout: PartsDocLayout,
@@ -130,6 +138,7 @@ export async function stampPartsDoc(
   const sections: Array<{ nodeId: string; stamp: SectionStamp }> = [];
   const writeItems: Array<{ nodeId: string; stamp: Record<string, unknown>; captureHash?: boolean }> = [];
   const clusterWrites: Array<{ nodeId: string; stamp: Record<string, unknown> }> = [];
+  const blocks = layout.blocks;
 
   if (layout.topNodeId) {
     const { nodes } = await backend.scanSubtree(layout.topNodeId, 20000);
@@ -165,6 +174,10 @@ export async function stampPartsDoc(
   if (layout.footerNodeId) slots.push({ nodeId: layout.footerNodeId, role: 'template' });
 
   for (const s of layout.sections) {
+    const si = layout.sections.indexOf(s);
+    const sectionLid = blocks
+      ? formatIdentity(blocks.chapter, 'name', si)
+      : undefined;
     const { nodes } = await backend.scanSubtree(s.nodeId, 20000);
     const find = (name: string): NodeInfo | undefined => nodes.find((n) => n.name === name);
 
@@ -201,6 +214,7 @@ export async function stampPartsDoc(
 
     const clusterStamps: ClusterStamp[] = s.clusters.map((cl, ci) => {
       const cid = newId('c');
+      const clusterLid = blocks ? formatIdentity(blocks.cluster, 'title', ci) : undefined;
       const bubble = cl.bubbleId ? { id: cl.bubbleId } : badges[ci];
       if (bubble) {
         slots.push({ nodeId: bubble.id, role: 'bubble', cid });
@@ -208,16 +222,32 @@ export async function stampPartsDoc(
       }
       // 清单里记的是条目自己的 iid，不是节点 id：快照按 stamp id 归属，
       // 记错会让引擎把自己的节点当成「设计师删掉了」。
-      const entries = cl.items.map((it) => {
+      const entries = cl.items.map((it, ii) => {
         const iid = newId('i');
+        const lid = blocks
+          ? formatIdentity(blocks.cluster, slotIdForItemType(it.t), ii)
+          : undefined;
         writeItems.push({
           nodeId: it.nodeId,
-          stamp: { kind: 'item', iid, t: it.t, text: it.text, ...(it.role ? { role: it.role } : {}) },
+          stamp: {
+            kind: 'item',
+            iid,
+            t: it.t,
+            text: it.text,
+            ...(lid ? { lid } : {}),
+            ...(it.role ? { role: it.role } : {})
+          },
           // 配图要记下这次写入的图片哈希：下次同步靠它区分「md 换了图」与
           // 「设计师自己换了图」，没有哈希一律算冲突。
           ...(it.t === 'figure' ? { captureHash: true } : {})
         });
-        return { id: iid, t: it.t, text: it.text, ...(it.role ? { role: it.role } : {}) };
+        return {
+          id: iid,
+          t: it.t,
+          text: it.text,
+          ...(lid ? { lid } : {}),
+          ...(it.role ? { role: it.role } : {})
+        };
       });
       for (const id of cl.looseNodes ?? []) slots.push({ nodeId: id, role: 'template' });
       clusterWrites.push({
@@ -227,10 +257,18 @@ export async function stampPartsDoc(
           cid,
           title: cl.title,
           roles: cl.roles,
+          ...(clusterLid ? { lid: clusterLid } : {}),
           items: entries
         } as unknown as Record<string, unknown>
       });
-      return { kind: 'cluster', cid, title: cl.title, roles: cl.roles, items: entries };
+      return {
+        kind: 'cluster',
+        cid,
+        title: cl.title,
+        roles: cl.roles,
+        ...(clusterLid ? { lid: clusterLid } : {}),
+        items: entries
+      };
     });
 
     // 没用到的标号（模板多带 / 隐藏的）也是引擎残留，标 template 免得被报 foreign。
@@ -244,7 +282,12 @@ export async function stampPartsDoc(
         kind: 'section',
         sid: newId('s'),
         name: s.name,
-        clusters: clusterStamps.map((c) => ({ id: c.cid, text: c.title }))
+        ...(sectionLid ? { lid: sectionLid } : {}),
+        clusters: clusterStamps.map((c) => ({
+          id: c.cid,
+          text: c.title,
+          ...(c.lid ? { lid: c.lid } : {})
+        }))
       }
     });
   }
@@ -263,7 +306,11 @@ export async function stampPartsDoc(
       background: ir.overview.background,
       coreInteraction: ir.overview.coreInteraction
     },
-    sections: sections.map((s) => ({ id: s.stamp.sid, text: s.stamp.name })),
+    sections: sections.map((s) => ({
+      id: s.stamp.sid,
+      text: s.stamp.name,
+      ...(s.stamp.lid ? { lid: s.stamp.lid } : {})
+    })),
     structure: 'parts',
     parts: { structure: 'parts', packHash: packHash(pack), components: packComponents(pack) }
   };

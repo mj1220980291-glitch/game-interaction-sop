@@ -328,7 +328,7 @@ class Planner {
     // Sections.
     const deletes: PlanOp[] = [];
     const places: PlanOp[] = [];
-    type Entry = { id: string | ScratchRef; text: string; oldIndex?: number };
+    type Entry = { id: string | ScratchRef; text: string; oldIndex?: number; lid?: string };
     const entries: Entry[] = [];
     let anchor: Ref | null = null;
     const container = snap.sectionsContainer;
@@ -353,7 +353,12 @@ class Planner {
       if (!old.node) {
         if (step.kind === 'modify') this.conflict({ path, kind: 'deleted-but-changed', figma: old.W, markdown: M });
         else this.keep({ path, kind: 'designer-deleted', detail: old.W });
-        entries.push({ id: old.sid, text: old.W, oldIndex: step.o });
+        entries.push({
+          id: old.sid,
+          text: old.W,
+          oldIndex: step.o,
+          ...(old.lid ? { lid: old.lid } : {})
+        });
         if (step.kind === 'move') this.docDirty = true;
         return;
       }
@@ -368,7 +373,12 @@ class Planner {
       if (nameW !== old.W) this.docDirty = true;
       this.section(old, n, undefined, nameW, nameOps);
       this.currentBatch = 'doc';
-      entries.push({ id: old.sid, text: nameW, oldIndex: step.o });
+      entries.push({
+        id: old.sid,
+        text: nameW,
+        oldIndex: step.o,
+        ...(old.lid ? { lid: old.lid } : {})
+      });
       anchor = old.node.id;
     });
 
@@ -386,7 +396,12 @@ class Planner {
         this.docDirty = true;
       } else {
         this.conflict({ path, kind: 'container-not-empty', figma: old.W, nodeId: old.node.id });
-        kept.push({ id: old.sid, text: old.W, oldIndex: o });
+        kept.push({
+          id: old.sid,
+          text: old.W,
+          oldIndex: o,
+          ...(old.lid ? { lid: old.lid } : {})
+        });
       }
     }
 
@@ -398,7 +413,8 @@ class Planner {
       overview,
       sections: merged.map((e) => ({
         id: typeof e.id === 'string' ? e.id : String(r.stampOf(e.id)['sid']),
-        text: e.text
+        text: e.text,
+        ...(e.lid ? { lid: e.lid } : {})
       }))
     });
     return undefined;
@@ -454,7 +470,7 @@ class Planner {
 
     this.foreign(sec.index, old.foreign);
 
-    type Entry = { id: string | ScratchRef; text: string; oldIndex?: number };
+    type Entry = { id: string | ScratchRef; text: string; oldIndex?: number; lid?: string };
     const entries: Entry[] = [];
     const deletes: PlanOp[] = [];
     const places: PlanOp[] = [];
@@ -486,7 +502,12 @@ class Planner {
       if (!oc.node) {
         if (step.kind === 'modify') this.conflict({ path, kind: 'deleted-but-changed', figma: oc.W, markdown: M });
         else this.keep({ path, kind: 'designer-deleted', detail: oc.W });
-        entries.push({ id: oc.cid, text: oc.W, oldIndex: step.o });
+        entries.push({
+          id: oc.cid,
+          text: oc.W,
+          oldIndex: step.o,
+          ...(oc.lid ? { lid: oc.lid } : {})
+        });
         if (step.kind === 'move') dirty = true;
         return;
       }
@@ -499,7 +520,12 @@ class Planner {
       const titleW = this.cluster(oc, sec, n, k);
       this.currentBatch = key;
       if (titleW !== oc.W) dirty = true;
-      entries.push({ id: oc.cid, text: titleW, oldIndex: step.o });
+      entries.push({
+        id: oc.cid,
+        text: titleW,
+        oldIndex: step.o,
+        ...(oc.lid ? { lid: oc.lid } : {})
+      });
       anchor = oc.node.id;
 
       const num = String(k + 1);
@@ -531,7 +557,12 @@ class Planner {
         dirty = true;
       } else {
         this.conflict({ path, kind: 'container-not-empty', figma: oc.W, nodeId: oc.node.id });
-        kept.push({ id: oc.cid, text: oc.W, oldIndex: o });
+        kept.push({
+          id: oc.cid,
+          text: oc.W,
+          oldIndex: o,
+          ...(oc.lid ? { lid: oc.lid } : {})
+        });
       }
     }
 
@@ -573,7 +604,8 @@ class Planner {
           name: nameW,
           clusters: merged.map((e) => ({
             id: typeof e.id === 'string' ? e.id : String(r.stampOf(e.id)['cid']),
-            text: e.text
+            text: e.text,
+            ...(e.lid ? { lid: e.lid } : {})
           }))
         })
       });
@@ -665,7 +697,13 @@ class Planner {
       }
     );
 
-    type Entry = { id: string | ScratchRef; t: ExpectedItem['t']; text: string; oldIndex?: number };
+    type Entry = {
+      id: string | ScratchRef;
+      t: ExpectedItem['t'];
+      text: string;
+      oldIndex?: number;
+      lid?: string;
+    };
     const entries: Entry[] = [];
     let anchor: Ref | null = head;
     let ordinal = 0;
@@ -711,7 +749,13 @@ class Planner {
         } else {
           this.keep({ path, kind: 'designer-deleted', detail: it.W });
         }
-        entries.push({ id: it.iid, t: it.t, text: it.W, oldIndex: step.o });
+        entries.push({
+          id: it.iid,
+          t: it.t,
+          text: it.W,
+          oldIndex: step.o,
+          ...(it.lid ? { lid: it.lid } : {})
+        });
         if (step.kind === 'move') dirty = true;
         return;
       }
@@ -730,7 +774,13 @@ class Planner {
         const st = it.stamp!;
         post.push({ op: 'stamp', node: it.node.id, stamp: () => ({ ...st, text: newW }) });
       }
-      entries.push({ id: it.iid, t: it.t, text: newW, oldIndex: step.o });
+      entries.push({
+        id: it.iid,
+        t: it.t,
+        text: newW,
+        oldIndex: step.o,
+        ...(it.lid ? { lid: it.lid } : {})
+      });
       anchor = it.node.id;
     });
 
@@ -765,7 +815,13 @@ class Planner {
           figma: it.t === 'figure' ? it.W : it.node.characters ?? '',
           nodeId: it.node.id
         });
-        kept.push({ id: it.iid, t: it.t, text: it.W, oldIndex: o });
+        kept.push({
+          id: it.iid,
+          t: it.t,
+          text: it.W,
+          oldIndex: o,
+          ...(it.lid ? { lid: it.lid } : {})
+        });
       }
     }
 
@@ -783,7 +839,8 @@ class Planner {
             (e): ItemManifestEntry => ({
               id: typeof e.id === 'string' ? e.id : String(r.stampOf(e.id)['iid']),
               t: e.t,
-              text: e.text
+              text: e.text,
+              ...(e.lid ? { lid: e.lid } : {})
             })
           )
         })

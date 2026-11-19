@@ -1267,6 +1267,7 @@ export async function renderInner(
     const partsResult = await renderFromParts({
       ir,
       pack: packHit.pack,
+      ...(packHit.pack.layout ? { layout: packHit.pack.layout } : {}),
       ...(input.assetMap ? { assetMap: input.assetMap } : {}),
       ...(input.badgeAnchors ? { badgeAnchors: input.badgeAnchors } : {}),
       ...(roleBlocks ? { roleBlocks } : {}),

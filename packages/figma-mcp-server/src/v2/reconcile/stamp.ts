@@ -31,6 +31,11 @@ export interface ManifestEntry {
   id: string;
   /** Last written value (section name / cluster title / item text). */
   text: string;
+  /**
+   * 结构声明标识：`blockId/slotId` 或 `blockId/slotId#行序`。
+   * 老文档没有这个字段，读取时回落到文本比对。
+   */
+  lid?: string;
 }
 
 export interface ItemManifestEntry extends ManifestEntry {
@@ -64,6 +69,8 @@ export interface SectionStamp {
   kind: 'section';
   sid: string;
   name: string;
+  /** `chapter/name#章节序` */
+  lid?: string;
   clusters: ManifestEntry[];
 }
 
@@ -72,6 +79,8 @@ export interface ClusterStamp {
   cid: string;
   title: string;
   roles: string[];
+  /** `cluster/title#章节内簇序` */
+  lid?: string;
   items: ItemManifestEntry[];
 }
 
@@ -80,6 +89,8 @@ export interface ItemStamp {
   iid: string;
   t: ItemType;
   text: string;
+  /** `cluster/bullet#条目序` 之类的结构标识。 */
+  lid?: string;
   /** role only: the 职能 the block was rendered for. */
   role?: string;
   /** figure only: the asset last applied by the engine. */

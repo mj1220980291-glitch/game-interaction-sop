@@ -118,7 +118,12 @@ export async function placeBadges(
    */
   anchors?: Array<BadgeAnchor | undefined>,
   /** 缺锚点是否逐簇告警。同步只改几个锚点时可传 false，避免刷屏。 */
-  warnMissing = true
+  warnMissing = true,
+  /**
+   * 标号起始偏移。`numbering: global` 时传入前面章节的簇数，编号跨章连续；
+   * 缺省 0 = 每章从 1 开始（现状）。
+   */
+  numberOffset = 0
 ): Promise<NodeInfo[]> {
   if (clusterCount === 0) return [];
   if (ruleFor('badgeSlot', badges).render?.badgeCount !== 'clusters') {
@@ -184,6 +189,7 @@ export async function placeBadges(
 
   const out: NodeInfo[] = [];
   for (let i = 0; i < clusterCount; i += 1) {
+    const num = numberOffset + i + 1;
     const already = existing[i];
     const anchor = targets?.[i];
     if (targets) {
@@ -216,13 +222,13 @@ export async function placeBadges(
       }
     } else {
       const created = await backend.cloneNode({ sourceId: master.id, parentId: containerId });
-      if (backend.renameNode) await backend.renameNode(created.id, `标号/${i + 1}`);
+      if (backend.renameNode) await backend.renameNode(created.id, `标号/${num}`);
       const at = badgePosition(i, rect, master, geom, anchor);
       await backend.moveNode(created.id, at.x, at.y);
       if (backend.setNodeVisible) await backend.setNodeVisible(created.id, true);
       bubble = created;
     }
-    await setBadgeNumber(backend, bubble.id, i + 1);
+    await setBadgeNumber(backend, bubble.id, num);
     out.push(bubble);
   }
   // 多出来的标号（簇变少）删掉。
@@ -237,7 +243,7 @@ export async function placeBadges(
     .map((c) => c.id);
   if (stale.length > 0) await backend.deleteNodes(stale);
 
-  await auditBadgeCount(backend, chapterId, containerId, chapterIndex, clusterCount, warnings);
+  await auditBadgeCount(backend, chapterId, containerId, chapterIndex, clusterCount, warnings, numberOffset);
   return out;
 }
 
@@ -254,7 +260,8 @@ async function auditBadgeCount(
   containerId: string,
   chapterIndex: string,
   clusterCount: number,
-  warnings: SoftWarning[]
+  warnings: SoftWarning[],
+  numberOffset = 0
 ): Promise<void> {
   try {
     const container = await backend.getNodeInfo(containerId);
@@ -263,7 +270,9 @@ async function auditBadgeCount(
     if (frames.length === clusterCount) return;
     const numbers = frames.map((f) => badgeOrdinal(f.name)).sort((a, b) => a - b);
     const missing: number[] = [];
-    for (let n = 1; n <= clusterCount; n += 1) if (!numbers.includes(n)) missing.push(n);
+    for (let n = numberOffset + 1; n <= numberOffset + clusterCount; n += 1) {
+      if (!numbers.includes(n)) missing.push(n);
+    }
     warnings.push({
       code: SOFT_WARNING_CODES.W_BADGE_COUNT_MISMATCH,
       message:

@@ -18,7 +18,6 @@ import type { DocIR, InterfaceSection, SemanticCluster, SoftWarning } from '../.
 import { SOFT_WARNING_CODES } from '../../ir.js';
 import type { TemplatePack } from '../../template/schema.js';
 import {
-  CHAPTER_SLOTS,
   CLUSTER_SLOTS,
   OVERVIEW_TEXT_SLOTS,
   TOP_SLOTS,
@@ -52,6 +51,15 @@ import { placeBadges, refreshChapterGeometry } from './geometry.js';
 import type { TemplateGeometry } from '../../template/schema.js';
 import { pickAnchors, type BadgeAnchorMap } from '../../badge-anchor.js';
 import { ruleFor, ruleOf, type RenderRule } from '../../capability-contract.js';
+import type { LayoutDecl } from '../../template/layout-schema.js';
+import { generateLayout } from '../../template/default-layout.js';
+import { buildLayoutPlan, type ChapterPlan, type ClusterPlan, type TopPlan } from '../blocks/plan.js';
+import { pushText, flushTexts, type TextUpdate } from '../blocks/text.js';
+import { rolesRenderMode } from '../blocks/roles.js';
+import { badgeRenderMode, writeInstanceBadge } from '../blocks/badge.js';
+import { clusterNumber } from '../blocks/repeat.js';
+import { fillListRows } from '../blocks/list.js';
+import { fillTableRows } from '../blocks/table.js';
 
 export const PARTS_RENDER_CODES = {
   LAYOUT_UNSUPPORTED: 'V2_RENDER_LAYOUT_UNSUPPORTED',
@@ -72,6 +80,11 @@ export interface PartsRenderInput {
   pageId?: string;
   /** 根帧落点（页面坐标）。缺省 `(0,0)`。 */
   origin?: { x: number; y: number };
+  /**
+   * 结构声明。缺省 = 用默认生成器按能力表生成等价声明（老 pack 零迁移）。
+   * 渲染只读这份声明，不再按写死槽位名查找。
+   */
+  layout?: LayoutDecl;
   backend: FigmaBackend;
   /** 根帧一建好就回报，失败时外层才能删干净。 */
   onRootCreated?: (id: string) => void;
@@ -179,6 +192,8 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
   }
 
   const caps = pack.capabilities;
+  // 声明是唯一运行时路径：pack 有显式声明就用，没有则由生成器补一份等价声明。
+  const plan = buildLayoutPlan(input.layout ?? generateLayout(pack.capabilities, pack.roleBlock));
   // 间距是模板身份之一（部件自带留白 vs 靠间距拼），编译期实测写进 geometry。
   const gap = pack.geometry?.rootGap ?? PARTS_GAP;
   // 文档根帧的内边距与结尾前留白：原稿有、部件里没有的那两处底色/空隙。
@@ -193,7 +208,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
   const figures = makeFigureState(input.assetMap);
   const warnings: SoftWarning[] = [];
 
-  assertCapabilityConflicts(ir, pack, warnings);
+  assertCapabilityConflicts(ir, plan.top, pack, warnings);
 
   let imagesPlaced = 0;
   let placeholdersUsed = 0;
@@ -319,11 +334,12 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
       await backend.reparentNode({ nodeId: part.id, newParentId: root.id });
     }
   });
-  await stage('fill.top', () => fillTop(backend, top, ir, caps.overview, warnings));
+  await stage('fill.top', () => fillTop(backend, top, ir, plan.top, warnings));
 
   const sections: PartsSectionLayout[] = [];
   const bubbles: BubbleRecord[] = [];
   let figuresPlaceholder = 0;
+  let clustersBefore = 0;
   for (let i = 0; i < ir.sections.length; i += 1) {
     const section = ir.sections[i];
     const chapter = chapters[i];
@@ -332,6 +348,8 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
       fillChapter(backend, chapter, section, {
         ...(input.assetMap?.[section.index] ? { asset: input.assetMap[section.index]! } : {}),
         caps,
+        plan: { chapter: plan.chapter, cluster: plan.cluster },
+        clustersBefore,
         clusterKey: pack.components.cluster!,
         figures,
         warnings,
@@ -342,6 +360,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
         ...(input.pageId ? { pageId: input.pageId } : {})
       })
     );
+    clustersBefore += section.clusters.length;
     if (placed.image) imagesPlaced += 1;
     else placeholdersUsed += 1;
     figuresPlaceholder += placed.figuresPlaceholder;
@@ -368,6 +387,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
     rootId: root.id,
     topNodeId: top.id,
     ...(footer ? { footerNodeId: footer.id } : {}),
+    blocks: { chapter: plan.chapter.blockId, cluster: plan.cluster.blockId },
     sections
   };
 
@@ -380,7 +400,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
     summary: {
       sectionCount: ir.sections.length,
       clusterCount: ir.sections.reduce((n, s) => n + s.clusters.length, 0),
-      bubbleCount: ruleOf(caps, 'badgeSlot').render?.badgeCount === 'clusters' ? ir.sections.reduce((n, s) => n + s.clusters.length, 0) : 0,
+      bubbleCount: badgeRenderMode(plan.cluster.badge) === 'container' ? ir.sections.reduce((n, s) => n + s.clusters.length, 0) : 0,
       imagesPlaced,
       placeholdersUsed,
       figuresPlaced: figures.placed,
@@ -510,20 +530,24 @@ async function layout(
 
 function assertCapabilityConflicts(
   ir: DocIR,
+  top: TopPlan,
   pack: TemplatePack,
   warnings: SoftWarning[]
 ): void {
   const caps = pack.capabilities;
   const hasOverview =
     ir.overview.background.trim() !== '' || ir.overview.coreInteraction.trim() !== '';
-  if (ruleOf(caps, 'overview').render?.overviewSlots === 'none' && hasOverview) {
+  // 总览有无以声明为准（不再按能力取值判断）。
+  if (!top.overview.background && !top.overview.coreInteraction && hasOverview) {
     // md 语法强制要求写总览（parser 会拦），模板又没总览区：省略并告警，
     // 不能因为这条把整份文档拒掉。
     warnings.push({
       code: SOFT_WARNING_CODES.W_OVERVIEW_SLOTS_MISSING,
-      message: '这份模板没有总览区（overview = none），md 的总览内容未写入画布'
+      message: '这份模板没有总览区（声明里没有 overview 槽位），md 的总览内容未写入画布'
     });
   }
+  // `inline-subtitle` 与 `reject` 在声明里都表现为「没有 group 槽位」：
+  // 前者把分组写进条目句首、后者拒绝 `####`，这个差异只能由能力表表达。
   if (ruleOf(caps, 'clusterGroups').render?.subgroup === 'reject') {
     for (const section of ir.sections) {
       for (const cluster of section.clusters) {
@@ -570,61 +594,138 @@ async function fillTop(
   backend: FigmaBackend,
   top: NodeInfo,
   ir: DocIR,
-  overview: TemplatePack['capabilities']['overview'],
+  plan: TopPlan,
   warnings: SoftWarning[]
 ): Promise<void> {
-  const overviewSlots = ruleFor('overview', overview).render?.overviewSlots;
-  const named = await indexCloneByName(backend, top.id, [
-    TOP_SLOTS.docTitle,
-    TOP_SLOTS.owner,
-    TOP_SLOTS.group,
-    TOP_SLOTS.ticketLink,
-    TOP_SLOTS.lastUpdate,
-    TOP_SLOTS.overviewBackground,
-    TOP_SLOTS.overviewCore
-  ]);
+  const names = new Set<string>();
+  for (const slot of Object.values(plan.header)) if (slot?.name) names.add(slot.name);
+  for (const slot of [plan.overview.background, plan.overview.coreInteraction]) {
+    if (slot?.name) names.add(slot.name);
+  }
+  // 单块总览的模板里还留着「核心交互」框：没被声明就不该显示（旧 `one` 行为）。
+  names.add(TOP_SLOTS.overviewCore);
 
-  const updates: Array<{ nodeId: string; characters: string }> = [];
+  const named = await indexCloneByName(backend, top.id, [...names]);
+
+  const updates: TextUpdate[] = [];
   // 槽位缺失不能静默：顶部整块旧文案会原样留在产物里（蛋仔真机踩过）。
   const missing: string[] = [];
-  const push = (name: string, text: string): void => {
-    const node = named[name];
-    if (!node) {
-      missing.push(name);
-      return;
-    }
-    if (text) updates.push({ nodeId: node.id, characters: text });
-  };
-  push(TOP_SLOTS.docTitle, ir.header.title);
-  push(TOP_SLOTS.owner, ir.header.owner);
-  push(TOP_SLOTS.group, ir.header.group);
-  push(TOP_SLOTS.ticketLink, ir.header.ticketLink);
-  push(TOP_SLOTS.lastUpdate, ir.header.lastUpdate);
-  if (updates.length > 0) await backend.setMultipleTextContents(updates);
+  const headerValues: Array<{ key: keyof typeof plan.header; text: string }> = [
+    { key: 'title', text: ir.header.title },
+    { key: 'owner', text: ir.header.owner },
+    { key: 'group', text: ir.header.group },
+    { key: 'ticketLink', text: ir.header.ticketLink },
+    { key: 'lastUpdate', text: ir.header.lastUpdate }
+  ];
+  for (const { key, text } of headerValues) {
+    const slot = plan.header[key];
+    // 未声明的字段 = 模板没有这个槽位，不写也不告警（蛋仔没有「需求组」）。
+    if (!slot?.name) continue;
+    pushText(updates, missing, slot.name, named[slot.name], text);
+  }
+  await flushTexts(backend, updates);
   if (missing.length > 0) {
     warnings.push({
-      code: SOFT_WARNING_CODES.W_HEADER_SLOT_MISSING,
-      message: `顶部部件缺槽位：${missing.join(' / ')}——这些字段未写入，重编该项目的模板可补齐`
+      code: SOFT_WARNING_CODES.W_TEMPLATE_LAYOUT_SLOT_MISSING,
+      message: `顶部部件缺槽位：${missing.join(' / ')}——这些字段未写入，重编该项目的模板可补齐`,
+      context: 'top-header'
     });
   }
 
-  if (overviewSlots === 'none') return;
+  const backgroundSlot = plan.overview.background;
+  const coreSlot = plan.overview.coreInteraction;
+  if (!backgroundSlot && !coreSlot) {
+    if (ir.overview.background.trim() || ir.overview.coreInteraction.trim()) {
+      warnings.push({
+        code: SOFT_WARNING_CODES.W_TEMPLATE_LAYOUT_BLOCK_HIDDEN,
+        message: 'md 有「设计总览」内容，但结构声明里没有对应槽位，总览未写入',
+        context: 'top-overview'
+      });
+    }
+  } else {
 
-  const background = named[TOP_SLOTS.overviewBackground];
-  const core = named[TOP_SLOTS.overviewCore];
+  const background = backgroundSlot?.name ? named[backgroundSlot.name] : undefined;
+  const core = coreSlot?.name ? named[coreSlot.name] : undefined;
   if (!background && !core) {
     warnings.push({
       code: SOFT_WARNING_CODES.W_OVERVIEW_SLOTS_MISSING,
       message: '顶部部件里没有总览槽位（功能背景 / 核心交互），总览内容未写入'
     });
-    return;
+  } else {
+    if (background) await fillBlockText(backend, background, ir.overview.background);
+    if (!coreSlot) {
+      const residue = named[TOP_SLOTS.overviewCore];
+      if (residue && backend.setNodeVisible) await backend.setNodeVisible(residue.id, false);
+    } else if (core) {
+      await fillBlockText(backend, core, ir.overview.coreInteraction);
+    }
   }
-  if (background) await fillBlockText(backend, background, ir.overview.background);
-  if (overviewSlots === 'one') {
-    if (core && backend.setNodeVisible) await backend.setNodeVisible(core.id, false);
-    return;
   }
-  if (core) await fillBlockText(backend, core, ir.overview.coreInteraction);
+
+  await fillExtraTopBlocks(backend, top, ir, plan, warnings);
+}
+
+/**
+ * 顶部新增块：修订记录（table）/ 需求概述（list）/ 审核情况（review.* 槽位）。
+ *
+ * 数据缺失时零写入（D9），模板原文保留。
+ */
+async function fillExtraTopBlocks(
+  backend: FigmaBackend,
+  top: NodeInfo,
+  ir: DocIR,
+  plan: TopPlan,
+  warnings: SoftWarning[]
+): Promise<void> {
+  for (const block of plan.extra) {
+    if (block.table) {
+      await fillTableRows(
+        backend,
+        top.id,
+        block.id,
+        block.table,
+        ir.revisions.map((r) => ({
+          修订日期: r.date,
+          修订人: r.person,
+          修订内容: r.content,
+          修订原因: r.reason
+        })),
+        warnings
+      );
+    }
+    if (block.list) {
+      const rows =
+        block.list.source === 'overview'
+          ? ir.overviewNotes.map((n) => n.body || n.title)
+          : [];
+      await fillListRows(backend, top.id, block.id, block.list, rows, warnings);
+    }
+    const reviewSlots = Object.entries(block.slots ?? {}).filter(([, slot]) =>
+      slot.source.startsWith('review.')
+    );
+    if (reviewSlots.length === 0) continue;
+    const names = reviewSlots
+      .map(([, slot]) => slot.name)
+      .filter((n): n is string => typeof n === 'string');
+    const named = await indexCloneByName(backend, top.id, [...new Set(names)]);
+    const updates: TextUpdate[] = [];
+    const missing: string[] = [];
+    for (const [slotId, slot] of reviewSlots) {
+      const key = slot.source.slice('review.'.length);
+      const entry = ir.review.find((r) => r.key === key);
+      // 没有数据就不写：该槽位保留模板占位（D9）。
+      if (!entry) continue;
+      pushText(updates, missing, slot.name ?? slotId, slot.name ? named[slot.name] : undefined, entry.value);
+    }
+    await flushTexts(backend, updates);
+    if (missing.length > 0) {
+      warnings.push({
+        code: SOFT_WARNING_CODES.W_TEMPLATE_LAYOUT_SLOT_MISSING,
+        message: `块「${block.id}」缺槽位：${missing.join(' / ')}`,
+        context: block.id
+      });
+    }
+  }
 }
 
 async function fillBlockText(
@@ -650,6 +751,10 @@ async function fillBlockText(
 interface FillChapterCtx {
   asset?: AssetSpec;
   caps: TemplatePack['capabilities'];
+  /** 该章用到的声明：章节槽位 + 簇槽位 / 形态。 */
+  plan: { chapter: ChapterPlan; cluster: ClusterPlan };
+  /** 本章之前累计的簇数（`numbering: global` 用）。 */
+  clustersBefore: number;
   clusterKey: string;
   figures: FigureState;
   warnings: SoftWarning[];
@@ -725,19 +830,23 @@ async function fillChapter(
   figuresPlaceholder: number;
   bubbles: BubbleRecord[];
 }> {
-  const named = await indexCloneByName(backend, chapter.id, [
-    CHAPTER_SLOTS.sectionTitle,
-    CHAPTER_SLOTS.mainImage,
-    CHAPTER_SLOTS.mainImageHint,
-    CHAPTER_SLOTS.badgeContainer,
-    CHAPTER_SLOTS.clusterHost
-  ]);
+  const chapterPlan = ctx.plan.chapter;
+  const clusterPlan = ctx.plan.cluster;
+  const slotNames = [
+    chapterPlan.sectionTitle?.name,
+    chapterPlan.mainImage?.name,
+    chapterPlan.mainImageHint?.name,
+    chapterPlan.clusters?.name,
+    clusterPlan.badge?.container
+  ].filter((n): n is string => typeof n === 'string');
+  const named = await indexCloneByName(backend, chapter.id, [...new Set(slotNames)]);
 
-  const host = named[CHAPTER_SLOTS.clusterHost];
+  const hostName = chapterPlan.clusters?.name;
+  const host = hostName ? named[hostName] : undefined;
   if (!host) {
     throw fail(
       PARTS_RENDER_CODES.PART_SLOT_MISSING,
-      `章节部件缺少簇容器「${CHAPTER_SLOTS.clusterHost}」——重编该项目的模板`
+      `章节部件缺少簇容器「${hostName ?? '（声明未给 clusters 槽位）'}」——重编该项目的模板`
     );
   }
 
@@ -752,20 +861,25 @@ async function fillChapter(
     }
   });
 
-  const titleNode = named[CHAPTER_SLOTS.sectionTitle];
+  const titleNode = chapterPlan.sectionTitle?.name
+    ? named[chapterPlan.sectionTitle.name]
+    : undefined;
   if (titleNode) {
     await backend.setTextContent(titleNode.id, stripIndexPrefix(section.name));
   }
 
-  const mainImage = named[CHAPTER_SLOTS.mainImage];
+  const mainImage = chapterPlan.mainImage?.name ? named[chapterPlan.mainImage.name] : undefined;
+  const mainImageName = chapterPlan.mainImage?.name ?? '主图槽';
+  const mainImageHint = chapterPlan.mainImageHint?.name
+    ? named[chapterPlan.mainImageHint.name]
+    : undefined;
   let image = false;
   if (mainImage) {
     if (ctx.asset && ctx.asset.type !== 'skip') {
       image = await applyAsset(backend, mainImage, ctx.asset);
       // 模板的 `主图占位` 是虚线框：只换 fill 会留一圈虚线压在截图上。
       if (backend.clearStrokes) await backend.clearStrokes([mainImage.id]);
-      const hint = named[CHAPTER_SLOTS.mainImageHint];
-      if (hint) await backend.deleteNodes([hint.id]);
+      if (mainImageHint) await backend.deleteNodes([mainImageHint.id]);
     } else {
       if (backend.clearFills) await backend.clearFills([mainImage.id]);
       // 原稿截图清掉之后不能留个空洞：一层中性色 + 虚线，一眼看出这是占位。
@@ -780,9 +894,8 @@ async function fillChapter(
           dash: true
         });
         // 板是这里面刷的，文案色也得跟着板走，否则黑字压深板。
-        const hint = named[CHAPTER_SLOTS.mainImageHint];
         const hintFill = placeholderHintPaint(paint.fill);
-        if (hint && hintFill) await backend.setNodePaint({ nodeId: hint.id, fill: hintFill });
+        if (mainImageHint && hintFill) await backend.setNodePaint({ nodeId: mainImageHint.id, fill: hintFill });
       }
     }
   } else if (ctx.asset && ctx.asset.type !== 'skip') {
@@ -790,7 +903,7 @@ async function fillChapter(
     // 会让人以为图画上去了（真机反馈 #2 的 imagesPlaced:0 就是这么来的）。
     ctx.warnings.push({
       code: SOFT_WARNING_CODES.W_MAIN_SLOT_MISSING,
-      message: `第 ${section.index} 章「${section.name}」找不到主图槽「${CHAPTER_SLOTS.mainImage}」，主图资产未落图`,
+      message: `第 ${section.index} 章「${section.name}」找不到主图槽「${mainImageName}」，主图资产未落图`,
       context: section.name
     });
   }
@@ -800,17 +913,22 @@ async function fillChapter(
   for (let i = 0; i < section.clusters.length; i += 1) {
     const cluster = section.clusters[i];
     if (!cluster) continue;
-    if (ruleOf(ctx.caps, 'figure').render?.figureSlots === 'drop' && cluster.bullets.some(isFigureSlotBullet)) {
+    if (!clusterPlan.figure && cluster.bullets.some(isFigureSlotBullet)) {
       ctx.warnings.push({
         code: SOFT_WARNING_CODES.W_FIGURE_DROPPED,
-        message: `第 ${section.index} 章：模板没有配图槽（figure = none），「${cluster.title}」的配图被丢弃`
+        message: `第 ${section.index} 章：模板没有配图槽（声明未给 figure），「${cluster.title}」的配图被丢弃`
       });
     }
     await stage(`chapter.cluster${i + 1}`, async () => {
-      const roleBlocks = ruleOf(ctx.caps, 'roleAnnotation').render?.roleBlocks;
+      const roleBlocks = rolesRenderMode(clusterPlan.roles);
       const node = await instantiate(b, ctx.clusterKey, cluster.title, ctx.pageId);
       await b.reparentNode({ nodeId: node.id, newParentId: host.id });
-      await resetHiddenPool(backend, node, ctx.caps.hiddenPool, ctx.warnings);
+      await resetHiddenPool(
+        backend,
+        node,
+        clusterPlan.hiddenPool === 'keep' ? 'reuse' : 'ignore',
+        ctx.warnings
+      );
       // 职能/编号的写法差异：不是组件变体 / 不显示编号时，簇里的载体没有意义，
       // 留着只会把原稿角色一起带进产物。
       if (roleBlocks === 'insert') {
@@ -820,9 +938,13 @@ async function fillChapter(
       } else {
         await deleteMatching(b, node.id, (n) => isRoleFrameNode(n));
       }
-      // numberBadge 在能力表里只有契约文案、没有 render 段，暂保留按取值判断（tasks 4.6）。
-      if (ctx.caps.numberBadge === 'none') {
-        await deleteMatching(b, node.id, (n) => n.name === CLUSTER_SLOTS.number);
+      // 声明里没有编号槽 = 模板不显示编号；残留载体留着会把原稿编号带进产物。
+      if (!clusterPlan.number) {
+        await deleteMatching(
+          b,
+          node.id,
+          (n) => n.name === (clusterPlan.number?.name ?? CLUSTER_SLOTS.number)
+        );
       }
       // `inline-suffix`：职能拼在正文句尾（蛋仔这类模板没有职能位），拼装与同步
       // 共用 `withInlineRoleSuffix`，否则每次同步都会以为条目被改过。
@@ -832,11 +954,9 @@ async function fillChapter(
       );
       // 模板没有配图槽时，`配图：` 条目已在上面告警丢弃；这里从条目里摘掉，
       // 否则填充链路会以为要插图（多宿主模板会因此被判结构冲突）。
-      const effective =
-        ruleOf(ctx.caps, 'figure').render?.figureSlots === 'drop'
-          ? stripFigureBullets(inline)
-          : inline;
-      const seedId = await findNamed(backend, node.id, CLUSTER_SLOTS.figure);
+      const effective = !clusterPlan.figure ? stripFigureBullets(inline) : inline;
+      const figureName = clusterPlan.figure?.name ?? CLUSTER_SLOTS.figure;
+      const seedId = await findNamed(backend, node.id, figureName);
       const nestedSeed = seedId !== undefined && (await backend.getNodeInfo(seedId)).parentId !== node.id;
       const imageSeed = makeImageSeed(seedId);
       await fillCluster(
@@ -861,6 +981,17 @@ async function fillChapter(
       const { nodes: clusterNodes } = await backend.scanSubtree(node.id, 20000);
       const layout = await collectClusterLayout(backend, node, effective, clusterNodes, ctx.roleBlocks);
       clusters.push(layout);
+      // `instance` 形态：序号实例在簇内，只改数字（不克隆标号母版）。
+      if (badgeRenderMode(clusterPlan.badge) === 'instance') {
+        await writeInstanceBadge(
+          backend,
+          node.id,
+          clusterPlan.blockId,
+          clusterPlan.badge!,
+          clusterNumber(clusterPlan.numbering, i, ctx.clustersBefore),
+          ctx.warnings
+        );
+      }
       // md 声明了配图却没有资产——以前是**完全静默**的：图位空着，warnings 里一个字
       // 都没有。逐条报出来，别让人对着一张缺图文档猜。
       const imageBullets = cluster.bullets.filter(isFigureSlotBullet);
@@ -891,8 +1022,10 @@ async function fillChapter(
         const paint = placeholderPaint(ctx.docBackground, ctx.geometry?.placeholder);
         const hintFill = placeholderHintPaint(paint.fill);
         const inCluster = clusterNodes;
+        const figureRectName = clusterPlan.figureRect?.name ?? CLUSTER_SLOTS.figureRect;
+        const figureHintName = clusterPlan.figureHint?.name ?? CLUSTER_SLOTS.figureHint;
         const empty = inCluster.filter(
-          (n) => n.name === CLUSTER_SLOTS.figureRect && n.hasImageFill !== true
+          (n) => n.name === figureRectName && n.hasImageFill !== true
         );
         for (const rect of empty) {
           await backend.setNodePaint({
@@ -903,7 +1036,7 @@ async function fillChapter(
             dash: true
           });
           const hint = inCluster.find(
-            (n) => n.name === CLUSTER_SLOTS.figureHint && n.parentId === rect.parentId
+            (n) => n.name === figureHintName && n.parentId === rect.parentId
           );
           if (hintFill && hint) await backend.setNodePaint({ nodeId: hint.id, fill: hintFill });
           // 几何统一交给归一：以前这里用 centerHint 把文案压在灰板正中，但克隆
@@ -920,19 +1053,35 @@ async function fillChapter(
     });
   }
 
-  const bubbles = await stage('chapter.badges', () =>
-    placeBadges(
-      backend,
-      chapter.id,
-      section.clusters.length,
-      section.index,
-      ctx.warnings,
-      ctx.caps.badgeSlot,
-      [],
-      ctx.geometry,
-      ctx.badgeAnchors ? pickAnchors(ctx.badgeAnchors, section.index, section.clusters.length) : undefined
-    )
-  );
+  // 标号形态由声明决定：container 克隆母版，instance 已逐簇改数字，none 不生成。
+  const badgeMode = badgeRenderMode(clusterPlan.badge);
+  if (badgeMode === 'none' && section.clusters.length > 0) {
+    // 与旧 placeBadges 的判定一致：模板不生成图上标号时给出提示，不同时发两条。
+    ctx.warnings.push({
+      code: SOFT_WARNING_CODES.W_BADGE_UNPLACED,
+      message: `第 ${section.index} 章：模板不生成图上标号（声明 badge.mode = none），标号未摆放`
+    });
+  }
+  const bubbles =
+    badgeMode === 'container'
+      ? await stage('chapter.badges', () =>
+          placeBadges(
+            backend,
+            chapter.id,
+            section.clusters.length,
+            section.index,
+            ctx.warnings,
+            'container',
+            [],
+            ctx.geometry,
+            ctx.badgeAnchors
+              ? pickAnchors(ctx.badgeAnchors, section.index, section.clusters.length)
+              : undefined,
+            true,
+            clusterPlan.numbering === 'global' ? ctx.clustersBefore : 0
+          )
+        )
+      : [];
   bubbles.forEach((bubble, i) => {
     const entry = clusters[i];
     if (entry) entry.bubbleId = bubble.id;

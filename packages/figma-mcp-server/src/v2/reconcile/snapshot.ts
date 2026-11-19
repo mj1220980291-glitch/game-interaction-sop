@@ -29,12 +29,15 @@ import {
   type SlotStamp,
   type Stamp
 } from './stamp.js';
+import { detectAmbiguousIdentities } from './layout-identity.js';
 
 export interface SnapItem {
   iid: string;
   t: ItemType;
   /** Last written text. */
   W: string;
+  /** 结构声明标识（老文档没有）。 */
+  lid?: string;
   node?: TNode;
   stamp?: ItemStamp;
   /** Present but missing from the manifest: the manifest has to be rewritten. */
@@ -47,6 +50,8 @@ export interface SnapCluster {
   cid: string;
   /** Last written title. */
   W: string;
+  /** 结构声明标识（老文档没有）。 */
+  lid?: string;
   node?: TNode;
   stamp?: ClusterStamp;
   orphan?: boolean;
@@ -69,6 +74,8 @@ export interface SnapCluster {
 export interface SnapSection {
   sid: string;
   W: string;
+  /** 结构声明标识（老文档没有）。 */
+  lid?: string;
   node?: TNode;
   stamp?: SectionStamp;
   orphan?: boolean;
@@ -237,7 +244,10 @@ export function buildSnapshot(tree: Tree, profile?: StructureProfile): DocSnapsh
     const s = c.parsed as SectionStamp;
     const ok = accept(s.sid, 'doc', c);
     if (ok) {
-      presentSections.push({ ...snapSection(tree, c, s, accept, structure), orphan: ok === 'orphan' });
+      presentSections.push({
+        ...snapSection(tree, c, s, accept, structure, warnings),
+        orphan: ok === 'orphan'
+      });
     }
   }
   for (const c of sectionsContainer ? tree.children(sectionsContainer.id) : []) {
@@ -251,8 +261,15 @@ export function buildSnapshot(tree: Tree, profile?: StructureProfile): DocSnapsh
     presentSections,
     (s) => s.sid,
     stamp.sections ?? [],
-    (e) => ({ sid: e.id, W: e.text, clusters: [], foreign: [] })
+    (e) => ({
+      sid: e.id,
+      W: e.text,
+      ...(e.lid ? { lid: e.lid } : {}),
+      clusters: [],
+      foreign: []
+    })
   );
+  detectAmbiguousIdentities(sections.map((s) => s.lid), warnings, 'doc');
 
   return { tree, root, stamp, profile: structure, header, overview, sectionsContainer, sections, foreign, warnings };
 }
@@ -319,7 +336,8 @@ function snapSection(
   node: TNode,
   stamp: SectionStamp,
   accept: Accept,
-  profile: StructureProfile
+  profile: StructureProfile,
+  warnings: SoftWarning[]
 ): SnapSection {
   const byRole = (role: SlotRole) => tree.find(node.id, (n) => slotRole(n) === role);
   const main = byRole('main');
@@ -334,7 +352,10 @@ function snapSection(
       const s = c.parsed;
       const ok = s?.kind === 'cluster' ? accept(s.cid, stamp.sid, c) : false;
       if (s?.kind === 'cluster' && ok) {
-        clustersPresent.push({ ...snapCluster(tree, c, s, accept, profile), orphan: ok === 'orphan' });
+        clustersPresent.push({
+          ...snapCluster(tree, c, s, accept, profile, warnings),
+          orphan: ok === 'orphan'
+        });
       } else if (!s || s.kind === 'cluster') {
         foreign.push(c);
       }
@@ -376,6 +397,7 @@ function snapSection(
   return {
     sid: stamp.sid,
     W: stamp.name,
+    ...(stamp.lid ? { lid: stamp.lid } : {}),
     node,
     stamp,
     nameNode: byRole('section.name'),
@@ -388,7 +410,13 @@ function snapSection(
       clustersPresent,
       (c) => c.cid,
       stamp.clusters ?? [],
-      (e) => ({ cid: e.id, W: e.text, items: [], foreign: [] })
+      (e) => ({
+        cid: e.id,
+        W: e.text,
+        ...(e.lid ? { lid: e.lid } : {}),
+        items: [],
+        foreign: []
+      })
     ),
     foreign
   };
@@ -399,7 +427,8 @@ function snapCluster(
   node: TNode,
   stamp: ClusterStamp,
   accept: Accept,
-  profile: StructureProfile
+  profile: StructureProfile,
+  warnings: SoftWarning[]
 ): SnapCluster {
   const byRole = (role: SlotRole) => tree.find(node.id, (n) => slotRole(n) === role);
   const present: SnapItem[] = [];
@@ -421,6 +450,7 @@ function snapCluster(
         iid: s.iid,
         t: s.t,
         W: s.text,
+        ...(s.lid ? { lid: s.lid } : {}),
         node: c,
         stamp: s,
         orphan: ok === 'orphan',
@@ -441,20 +471,29 @@ function snapCluster(
       ? tree.byId.get(present[0].node.parentId)
       : undefined;
 
+  const items = mergeWithTombstones(
+    present,
+    (it) => it.iid,
+    stamp.items ?? [],
+    (e) => ({
+      iid: e.id,
+      t: (e as { t?: ItemType }).t ?? 'rule',
+      W: e.text,
+      ...(e.lid ? { lid: e.lid } : {})
+    })
+  );
+  detectAmbiguousIdentities(items.map((it) => it.lid), warnings, stamp.lid ?? stamp.title);
+
   return {
     cid: stamp.cid,
     W: stamp.title,
+    ...(stamp.lid ? { lid: stamp.lid } : {}),
     node,
     stamp,
     titleNode: byRole('clusterTitle'),
     numberNode: byRole('clusterNumber'),
     roleFrame: tree.children(node.id).find((c) => slotRole(c) === 'roles'),
-    items: mergeWithTombstones(
-      present,
-      (it) => it.iid,
-      stamp.items ?? [],
-      (e) => ({ iid: e.id, t: (e as { t?: ItemType }).t ?? 'rule', W: e.text })
-    ),
+    items,
     foreign,
     headAnchorId,
     ...(itemsParent ? { itemsParent } : {})

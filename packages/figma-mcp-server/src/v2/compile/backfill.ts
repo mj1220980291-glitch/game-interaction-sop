@@ -13,6 +13,7 @@ import type { FigmaBackend } from '../figma-client.js';
 import { describeBridgeSnapshot } from '../../server/bridgeState.js';
 import {
   TEMPLATE_PACK_SCHEMA_VERSION,
+  TEMPLATE_PACK_SCHEMA_VERSION_MAX,
   parseTemplatePack,
   type Capabilities,
   type TemplatePack
@@ -155,12 +156,14 @@ export interface BuildPackInput {
   docBackground?: string;
   /** 编译期实测的几何与色彩。 */
   geometry?: TemplatePack['geometry'];
+  /** 结构声明草案（`draft: true`）。给了就升到 `schema_version: 2`。 */
+  layout?: TemplatePack['layout'];
 }
 
 /** 组装 `template.json`，并用既有的 `parseTemplatePack` 自检一遍。 */
 export function buildTemplatePack(input: BuildPackInput): TemplatePack {
   const raw = {
-    schema_version: TEMPLATE_PACK_SCHEMA_VERSION,
+    schema_version: input.layout ? TEMPLATE_PACK_SCHEMA_VERSION_MAX : TEMPLATE_PACK_SCHEMA_VERSION,
     project: input.project,
     ...(input.source ? { source: input.source } : {}),
     components: {
@@ -171,6 +174,7 @@ export function buildTemplatePack(input: BuildPackInput): TemplatePack {
     },
     capabilities: input.capabilities,
     anchors: input.anchors ?? {},
+    ...(input.layout ? { layout: input.layout } : {}),
     ...(input.docBackground ? { docBackground: input.docBackground } : {}),
     ...(input.geometry ? { geometry: input.geometry } : {}),
     ...(input.mdContract ? { mdContract: input.mdContract } : {})
