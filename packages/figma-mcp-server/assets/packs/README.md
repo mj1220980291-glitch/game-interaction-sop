@@ -20,6 +20,7 @@
 |---|---|
 | `default.json` | 官方 1.14，可用；缺 `placeholder` / `bubbleGrid` / `docPadding` / `footerGap`（原值未留档，靠引擎默认值） |
 | `蛋仔派对.json` | 可用（2026-11-11 按库内已发布组件重新量：key 冒烟全通）。`sectionShell` 有意为空——蛋仔的黑边在**文档根**（左右各 60，见 `docPadding`），不在章节外框上。`bubbleGrid` 未采（标号按默认 8 宫格）。**顶部部件没有「需求组」槽位**：蛋仔项目的 md 不要写 `需求组` 行，写了会得到一条 `V2_W_HEADER_SLOT_MISSING` 软告警（结果不受影响） |
+| `燕云接入验收20261113.json` | 燕云声明化版（`schema_version: 2`，7 个 `layout.blocks`）。顶部含 跟进人 / 修订记录 / 审核情况 / 需求概述；簇用 `序号` 实例标号、`职位=` 角色标签；章节 2680（舞台 2400 + 说明栏 1775 @ `x=625`）。组件 key 均为内网库发布快照，见 `docs/templates/燕云声明化.md` |
 
 > **对外分享注意**：`default.json` 里的 `components.*` 是**公司内「官方 1.14」组件库**的发布 key，
 > 团队外无法 import。外部团队必须按下面的流程编自己模板的包；只想看流程时可用

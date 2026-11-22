@@ -1,0 +1,266 @@
+{
+  "schema_version": 2,
+  "project": "燕云接入验收20261113",
+  "source": {
+    "fileKey": "jQf7zj33pzOGsGKO4d73OO",
+    "nodeIds": [
+      "185:6266"
+    ]
+  },
+  "components": {
+    "top": "305838e9332753694c97ab0f29fdd40c0b1bd591",
+    "chapter": "60b71f757f34be862d57da26350911d5cb14c434",
+    "cluster": "7a379478056289dff095c2123a22f55592abbd52",
+    "footer": "93067094973bd3b39f3dff8bd014b80e9eb9df63"
+  },
+  "capabilities": {
+    "overview": "none",
+    "clusterGroups": "slot-run",
+    "badgeSlot": "container",
+    "numberBadge": "text",
+    "roleAnnotation": "component-variant",
+    "figure": "named-group",
+    "hiddenPool": "ignore",
+    "column": "right"
+  },
+  "roleBlock": {
+    "variantPrefix": "职位=",
+    "labelTextName": "文本",
+    "variantKeys": {
+      "GUI": "57b08039244e35553d3c860475ce89597fb6ddee",
+      "VX": "e21d9c6a5ad86c24731b81db834ad784f2f789ac",
+      "程序": "a6654a7b8dec8a7cde918ebbd6a5090862f277b7"
+    }
+  },
+  "anchors": {},
+  "docBackground": "#e0e0e0",
+  "geometry": {
+    "docBackground": "#e0e0e0",
+    "chapterWidth": 2680,
+    "mainImage": {
+      "width": 2400,
+      "height": 1350
+    },
+    "placeholder": {
+      "fill": "#F5F5F5",
+      "stroke": "#BFBFBF"
+    },
+    "bubbleGrid": [
+      {
+        "x": 2.5917,
+        "y": 0.9037
+      }
+    ],
+    "badgeSize": {
+      "width": 75,
+      "height": 94
+    },
+    "rootGap": 160,
+    "sectionShell": [
+      {
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "fill": "#E0E0E0"
+      }
+    ]
+  },
+  "mdContract": ".interaction-sop/md-contract.md",
+  "layout": {
+    "schemaVersion": 1,
+    "blocks": [
+      {
+        "id": "top-header",
+        "part": "top",
+        "repeat": "none",
+        "slots": {
+          "title": {
+            "kind": "text",
+            "name": "文档名称",
+            "source": "header.title"
+          }
+        }
+      },
+      {
+        "id": "top-followers",
+        "part": "top",
+        "repeat": "none",
+        "slots": {
+          "策划": {
+            "kind": "text",
+            "name": "跟进策划",
+            "source": "owner.策划"
+          },
+          "UX": {
+            "kind": "text",
+            "name": "跟进UX",
+            "source": "owner.UX"
+          },
+          "GUI": {
+            "kind": "text",
+            "name": "跟进GUI",
+            "source": "owner.GUI"
+          },
+          "CCS": {
+            "kind": "text",
+            "name": "跟进CCS",
+            "source": "owner.CCS"
+          },
+          "程序": {
+            "kind": "text",
+            "name": "跟进程序",
+            "source": "owner.程序"
+          },
+          "QA": {
+            "kind": "text",
+            "name": "跟进QA",
+            "source": "owner.QA"
+          }
+        }
+      },
+      {
+        "id": "top-revisions",
+        "part": "top",
+        "repeat": "none",
+        "table": {
+          "template": "修改1",
+          "columns": {
+            "修订日期": "修订日期",
+            "修订人": "修订人",
+            "修订内容": "修订内容",
+            "修订原因": "修订原因"
+          }
+        }
+      },
+      {
+        "id": "top-review",
+        "part": "top",
+        "repeat": "none",
+        "slots": {
+          "策划": {
+            "kind": "text",
+            "name": "审核策划",
+            "source": "review.审核策划"
+          },
+          "UX": {
+            "kind": "text",
+            "name": "审核UX",
+            "source": "review.审核UX"
+          },
+          "备注": {
+            "kind": "text",
+            "name": "审核备注",
+            "source": "review.审核备注"
+          },
+          "验收": {
+            "kind": "text",
+            "name": "审核验收",
+            "source": "review.审核验收"
+          },
+          "链接": {
+            "kind": "text",
+            "name": "审核链接",
+            "source": "review.审核链接"
+          }
+        }
+      },
+      {
+        "id": "top-overview-notes",
+        "part": "top",
+        "repeat": "none",
+        "list": {
+          "template": "Frame 2265",
+          "source": "overview"
+        }
+      },
+      {
+        "id": "chapter",
+        "part": "chapter",
+        "repeat": "sections",
+        "slots": {
+          "sectionTitle": {
+            "kind": "text",
+            "name": "#Name",
+            "source": "section.name"
+          },
+          "mainImage": {
+            "kind": "group",
+            "name": "主图占位",
+            "source": "section.mainImage"
+          },
+          "mainImageHint": {
+            "kind": "text",
+            "name": "主图占位文案",
+            "source": "section.mainImageHint"
+          },
+          "clusters": {
+            "kind": "group",
+            "name": "Text",
+            "source": "section.clusters"
+          }
+        }
+      },
+      {
+        "id": "cluster",
+        "part": "cluster",
+        "repeat": "clusters",
+        "slots": {
+          "title": {
+            "kind": "text",
+            "name": "#Title_Main",
+            "source": "cluster.title"
+          },
+          "bullet": {
+            "kind": "text",
+            "name": "正文/规则",
+            "source": "cluster.bullet"
+          },
+          "figure": {
+            "kind": "group",
+            "name": "配图",
+            "source": "cluster.figure"
+          },
+          "figureRect": {
+            "kind": "group",
+            "name": "配图占位",
+            "source": "cluster.figureRect"
+          },
+          "figureHint": {
+            "kind": "text",
+            "name": "配图占位文案",
+            "source": "cluster.figureHint"
+          },
+          "group": {
+            "kind": "text",
+            "name": "#Title",
+            "source": "cluster.group"
+          }
+        },
+        "list": {
+          "template": "正文/规则",
+          "source": "bullets"
+        },
+        "roles": {
+          "mode": "component",
+          "componentSetKey": "4143b5695866bf5aad3e966fbc128e71a291ecb5",
+          "variantPrefix": "职位=",
+          "labelSlot": "文本",
+          "variants": {
+            "GUI": "57b08039244e35553d3c860475ce89597fb6ddee",
+            "VX": "e21d9c6a5ad86c24731b81db834ad784f2f789ac",
+            "程序": "a6654a7b8dec8a7cde918ebbd6a5090862f277b7"
+          }
+        },
+        "badge": {
+          "mode": "instance",
+          "labelSlot": "序号"
+        },
+        "numbering": "per-section",
+        "hiddenPool": "delete"
+      }
+    ]
+  }
+}
