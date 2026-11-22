@@ -1,32 +1,69 @@
 # 交接说明（2026-11-03）
 
-## 新对话从这里开始（2026-11-22：模板结构声明化已归档，0.5.0 / skill 2.6.0）
+## 新对话从这里开始（2026-11-23：交接，3 个提交未推送）
 
-**状态**：`declare-template-structure` 阶段 0–7 全部完成并归档到 `openspec/changes/archive/2026-11-22-declare-template-structure/`；delta 已合入 `openspec/specs/{template-structure-declaration,template-render,render-reconcile,template-contract,markdown-v2-contract}`。基线 **98 文件 / 877 测试**。
+**一句话状态**：`declare-template-structure` 阶段 0–8 完成并归档；三项遗留（章节宽度 / 跟进人数据源 / 沙盒清理）也已完成。版本 **0.5.0 / skill 2.6.0**，全量 **98 文件 / 881 测试**。工作区干净，本地比 `origin/main` **ahead 3**，**未 push**。
 
-### 现在能做什么
+### 仓库状态（接手先看）
 
-- pack 用 `layout.blocks` 声明结构与槽位（`schema_version: 2`）；老 pack（v1）零迁移，由 `generateLayout(capabilities)` 补等价声明。
-- 渲染 / 同步 / 契约文案全部读声明；槽位名不再写死。
-- 顶部新增块：`## 需求概述`（list）/ `## 修订记录`（table，四列）/ `## 审核情况`（`review.<键>` 槽位）；数据缺失时零写入、保留模板源文案。
-- 标号：`badge.mode = container | instance | none`，`instance` 为「每簇复用标题行 `序号` 实例」；`numbering: per-section | global`。
-- 角色：簇级 `@角色` 会用 `roleBlock.variantPrefix`（如 `职位=`）+ `variantKeys` 实例化；也可在簇组件里预置变体实例由显隐逻辑处理。
-- 编译 `phase=verify` 生成 `draft: true` 草案（含四块识别 + gap）；`figma_confirm_template_layout` 确认并写回。
+```
+52a0ad2 feat(markdown): 新增 ## 跟进人 段与 owner 槽位；燕云章节按源稿比例重排（0.5.0）
+a4d90a2 feat(template): 模板结构声明化归档（0.5.0 / skill 2.6.0）
+36ac036 feat(template): 模板结构声明化阶段1-6（…）
+```
 
-### 立刻要做的下一步
+- push 会一次推 GitHub + 内网 GitLab；**未经用户确认不要 push**
+- 归档：`openspec/changes/archive/2026-11-22-declare-template-structure/`
+- 正式 specs：`template-structure-declaration`（新）/ `template-render` / `render-reconcile` / `template-contract` / `markdown-v2-contract`
 
-1. ~~燕云整篇宽度~~ **已完成**：章节组件 2680（舞台 2400 + 说明栏 1775 覆盖 `x=625`），`geometry.chapterWidth=2680`。
-2. ~~跟进人无数据源~~ **已完成**：md 新增 `## 跟进人` 键值段，声明来源 `owner.<键>`；未给键按 D9 保留占位。
-3. 真机复测清单：官方 1.14 `203:1320` / 蛋仔 `203:1577` / 旧稿清洗 `203:2797` / 燕云 v1 `204:2995` / 燕云声明化 `218:1386`、`221:1196`（沙盒页 `159:2927`），均为渲染 + 两次同步零变更。
-4. ~~沙盒测试稿~~ **已清理**：仅保留 `218:1386`（两簇证据）与 `221:1196`（跟进人 + 2680 章节收尾稿）。
+### 引擎能力（本版新增，全部有测试）
+
+- pack `layout.blocks`（`schema_version: 2`）；v1 老包由 `generateLayout()` 补等价声明，零迁移。
+- 渲染 / 同步 / 契约文案读声明；槽位名不写死。
+- md 可选段：`## 需求概述` / `## 修订记录`（四列表格）/ `## 审核情况` / `## 跟进人`；数据缺失零写入、保留模板占位。
+- 标号：`badge.mode = container | instance | none`；`instance` = 每簇复用标题行 `序号`；`numbering: per-section | global`。
+- 角色：簇级 `@角色` → `roleBlock.variantPrefix`（如 `职位=`）+ `variantKeys` 实例化；簇组件里预置分离帧变体亦可（按名字显隐）。
+- 编译 `phase=verify` 生成 `draft: true` 草案（四块识别 + gap）；`figma_confirm_template_layout` 确认后写回。
+
+### 燕云声明化资产（沙盒/库文件里已就绪）
+
+| 资产 | id / key | 位置 |
+|---|---|---|
+| pack（v2） | `.interaction-sop/template.燕云声明化.json`（当前 `template.json` 即它） | 仓库 |
+| 原 v1 燕云 pack | `template.燕云.json` | 仓库 |
+| `燕云声明化 / 顶部` | `305838e9…1bd591`（node `224:39574`） | 库 `燕云` 页 |
+| `燕云 / 章节` | `60b71f…`（node `188:38135`）：2680 宽，舞台 2400，说明栏 1775 @ `x=625` | 同上 |
+| `燕云 / 簇 v2` | `7a37947…`（node `229:34987`）：序号 + #Title_Main + 职能标记（3 个分离帧）+ #Title + 正文/规则 ×2（无序）+ 配图 | 同上 |
+| 角色变体（本地） | GUI `57b080…` / VX `e21d9c…` / 程序 `a6654a…` | 同上 |
+
+真机证据（沙盒页 `159:2927`，文件 `0eoR7aPlpzIva8IdWATWkL`）：
+
+- 四套 v1 pack：官方 `203:1320` / 蛋仔 `203:1577` / 旧稿清洗 `203:2797` / 燕云 v1 `204:2995`
+- 燕云 v2：`218:1386`（两簇+序号+标签+分组）、`221:1196`（跟进人 + 2680 章节）
+- 以上均「渲染 + 两次同步」`changes: []` / `conflicts: []`
+
+### 复跑步骤
+
+1. 项目根 `.interaction-sop/template.json` 放目标 pack（切包前先备份；燕云原件 `template.燕云.json`）
+2. MCP 工具 `render_v2_markdown_to_figma`（首次可能 60s 超时，重试即可）
+3. 同 md + `target.rootId` 再跑两次，看 `changes` / `conflicts` 是否为空
+4. 改代码后：`npx tsc -p tsconfig.json --noEmit` → `npx vitest run --no-file-parallelism` → `npm run build` → 请用户重启 MCP
 
 ### 真机踩过的坑（已修，留档）
 
-- 沙盒文件导入**远程**库组件 key 会超时（`Execution timed out after 5000ms`）——角色变体要么用本库 key，要么在组件里预置实例。
-- 组件里嵌套库实例会让 `importComponentByKeyAsync` 变慢甚至超时——载体里的变体改为分离帧后恢复。
-- `decideRoleKeepDelete` 原按 `@角色` 文本匹配，会把变体实例当多余删掉；现在只对 `@` 开头的 TEXT 生效。
-- `syncRoleCarriers` 原会清空「保留」实例的 `文本`；单段标签实例会被清成空色块，现在只在「标签 + 正文」两段式时清正文。
-- 构建后首调用常 MCP 60s 超时（worker 换人）：探活/重试即可，超时不代表失败，画布可能已写入。
+- 沙盒文件导入**远程**库组件 key 会超时（5s 上限）——角色变体用本库 key 或组件内预置实例/分离帧。
+- 组件内嵌库实例会让 `importComponentByKeyAsync` 变慢甚至超时——载体里的变体改为分离帧后恢复。
+- `decideRoleKeepDelete` 原按 `@角色` 文本匹配，会误删变体实例；现在只对 `@` 开头的 TEXT 生效。
+- `syncRoleCarriers` 原会清空「保留」实例的 `文本`，单段标签会变空色块；现在只在「标签 + 正文」两段式时清。
+- 正文模板不能继承有序列表，否则克隆条目变成 `2. …`（簇 v2 已改 UNORDERED）。
+- 单次 `remove()` 大文档会超插件 5s 并卡住插件——清理要逐个删、必要时重开插件。
+- 构建后首调用常 MCP 60s 超时（worker 换人）：超时不代表失败，先看画布是否已写入。
+
+### 待办 / 建议
+
+1. **确认后 push**（3 个本地提交，双远端）。
+2. 跟进人块目前按 md 键名严格映射；真实项目若要「策划/UX/GUI 名字」以外的键，只需在 pack 声明里加 `owner.<键>`。
+3. 若要把燕云 v2 资产固化成可复用模板，建议另开 change（当前资产只在库文件里，未进 `assets/packs`）。
 
 ## 上一轮快照（2026-11-18：只写了 spec）
 
