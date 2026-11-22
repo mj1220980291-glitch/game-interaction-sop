@@ -134,6 +134,9 @@ export interface ReviewEntry {
   value: string;
 }
 
+/** `## 跟进人` 的一行 `键名：值`（策划 / UX / GUI / 程序 …）。 */
+export type OwnerEntry = ReviewEntry;
+
 /** v2 IR 根。 */
 export interface DocIR {
   header: DocHeader;
@@ -145,6 +148,8 @@ export interface DocIR {
   revisions: RevisionEntry[];
   /** `## 审核情况` 键值行；无该段时为空数组。 */
   review: ReviewEntry[];
+  /** `## 跟进人` 键值行；无该段时为空数组。 */
+  owners: OwnerEntry[];
 }
 
 // --- 错误码 ----------------------------------------------------------------

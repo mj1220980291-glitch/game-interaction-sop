@@ -536,6 +536,7 @@ async function renderScratch(
     overviewNotes: ir.overviewNotes,
     revisions: ir.revisions,
     review: ir.review,
+    owners: ir.owners,
     sections: plan.scratchSections.map((s, p) => ({
       ...ir.sections[s]!,
       index: pad2(p + 1),

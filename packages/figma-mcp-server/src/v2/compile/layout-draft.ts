@@ -46,12 +46,16 @@ const REVISION_COLUMNS = ['修订日期', '修订人', '修订内容', '修订�
 const EXTRA_BLOCKS: ReadonlyArray<{
   id: string;
   keywords: string[];
-  kind: 'table' | 'list' | 'slots' | 'unsupported';
+  kind: 'table' | 'list' | 'slots';
+  /** 数据来源前缀：`review` → 审核情况键，`owner` → 跟进人键。 */
+  source?: 'review' | 'owner';
+  /** 只接受精确图层名（避免「跟进人员名单」被误认成「跟进人」块）。 */
+  exact?: boolean;
 }> = [
   { id: 'top-revisions', keywords: ['修订记录', '修订历史'], kind: 'table' },
   { id: 'top-overview-notes', keywords: ['需求概述', '需求概览'], kind: 'list' },
-  { id: 'top-review', keywords: ['审核情况', '审核信息'], kind: 'slots' },
-  { id: 'top-followers', keywords: ['跟进人', '跟进UI'], kind: 'unsupported' }
+  { id: 'top-review', keywords: ['审核情况', '审核信息'], kind: 'slots', source: 'review' },
+  { id: 'top-followers', keywords: ['跟进人'], kind: 'slots', source: 'owner', exact: true }
 ];
 
 function gap(what: string, impact: string, fix: string): CompileGap {
@@ -110,22 +114,13 @@ function extraBlocks(topNodes: DraftNode[], gaps: CompileGap[]): BlockDecl[] {
   const found: BlockDecl[] = [];
 
   for (const spec of EXTRA_BLOCKS) {
-    const hit = topNodes.find((n) => spec.keywords.some((k) => n.name.includes(k)));
+    const hit = spec.exact
+      ? topNodes.find((n) => spec.keywords.includes(n.name))
+      : topNodes.find((n) => spec.keywords.some((k) => n.name.includes(k)));
     if (!hit) continue;
     // 只认块内部的节点：顶部别处同名文本（标题/设计师名）不能算进来。
     const inside = descendantsOf(topNodes, hit.id);
     const texts = textNodes(inside);
-
-    if (spec.kind === 'unsupported') {
-      gaps.push(
-        gap(
-          `顶部块「${hit.name}」能识别，但无法确定数据来源`,
-          '该块本轮不会被声明，渲染时保持模板原文',
-          '人工在声明里补 slots（来源可写 review.<键名>）后再确认草案'
-        )
-      );
-      continue;
-    }
 
     if (spec.kind === 'table') {
       const missing = REVISION_COLUMNS.filter((c) => !inside.some((n) => n.name === c));
@@ -157,20 +152,20 @@ function extraBlocks(topNodes: DraftNode[], gaps: CompileGap[]): BlockDecl[] {
       continue;
     }
 
-    // slots：审核情况的键名就是单元格文本名；`键名：值` 的键直接映射。
+    // slots：块内文本图层名就是键名，数据来源由 source 前缀区分。
     const slots: Record<string, SlotDecl> = {};
     for (const t of texts) {
       const key = t.name.trim();
       if (!key || key === hit.name) continue;
       if (key.includes('/')) continue; // 结构性名字（正文/规则）不是键
-      slots[key] = { kind: 'text', name: key, source: `review.${key}` };
+      slots[key] = { kind: 'text', name: key, source: `${spec.source ?? 'review'}.${key}` };
     }
     if (Object.keys(slots).length === 0) {
       gaps.push(
         gap(
-          `审核情况块「${hit.name}」里没有可识别的键名文本`,
+          `「${hit.name}」块里没有可识别的键名文本`,
           '该块本轮不会被声明，渲染时保持模板原文',
-          '给每个审核项一个独立文本图层（图层名 = 键名）后重编'
+          '给每个数据项一个独立文本图层（图层名 = 键名）后重编'
         )
       );
       continue;

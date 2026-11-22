@@ -87,7 +87,8 @@ export function parseV2(markdown: string, opts?: ParseV2Opts): ParseResult {
           sections,
           overviewNotes: optional.overviewNotes,
           revisions: optional.revisions,
-          review: optional.review
+          review: optional.review,
+          owners: optional.owners
         }
       : undefined;
 
@@ -101,7 +102,7 @@ export function parseV2(markdown: string, opts?: ParseV2Opts): ParseResult {
 
 // --- 可选顶部段（需求概述 / 修订记录 / 审核情况） ---------------------------
 
-const OPTIONAL_SECTION_RE = /^##\s+(需求概述|修订记录|审核情况)\s*$/;
+const OPTIONAL_SECTION_RE = /^##\s+(需求概述|修订记录|审核情况|跟进人)\s*$/;
 
 const REVISION_COLUMNS = ['修订日期', '修订人', '修订内容', '修订原因'] as const;
 
@@ -113,6 +114,7 @@ interface OptionalSections {
   overviewNotes: OverviewNote[];
   revisions: RevisionEntry[];
   review: ReviewEntry[];
+  owners: ReviewEntry[];
 }
 
 /**
@@ -132,13 +134,14 @@ function extractOptionalSections(
     lines: stripped,
     overviewNotes: [],
     revisions: [],
-    review: []
+    review: [],
+    owners: []
   };
 
   for (let i = 0; i < lines.length; i++) {
     const m = OPTIONAL_SECTION_RE.exec((lines[i] ?? '').trim());
     if (!m) continue;
-    const title = m[1] as '需求概述' | '修订记录' | '审核情况';
+    const title = m[1] as '需求概述' | '修订记录' | '审核情况' | '跟进人';
 
     let end = i + 1;
     while (end < lines.length && !/^##\s+/.test(lines[end] ?? '')) end++;
@@ -150,6 +153,8 @@ function extractOptionalSections(
       );
     } else if (title === '修订记录') {
       out.revisions.push(...parseRevisionTable(body, i + 1, errors));
+    } else if (title === '跟进人') {
+      out.owners.push(...parseReviewLines(body, i + 1, warnings, undefined));
     } else {
       out.review.push(...parseReviewLines(body, i + 1, warnings, opts));
     }

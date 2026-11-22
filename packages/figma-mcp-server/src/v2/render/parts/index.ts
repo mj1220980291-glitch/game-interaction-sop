@@ -705,8 +705,8 @@ async function fillExtraTopBlocks(
           : [];
       await fillListRows(backend, top.id, block.id, block.list, rows, warnings);
     }
-    const reviewSlots = Object.entries(block.slots ?? {}).filter(([, slot]) =>
-      slot.source.startsWith('review.')
+    const reviewSlots = Object.entries(block.slots ?? {}).filter(
+      ([, slot]) => slot.source.startsWith('review.') || slot.source.startsWith('owner.')
     );
     if (reviewSlots.length === 0) continue;
     const names = reviewSlots
@@ -716,8 +716,10 @@ async function fillExtraTopBlocks(
     const updates: TextUpdate[] = [];
     const missing: string[] = [];
     for (const [slotId, slot] of reviewSlots) {
-      const key = slot.source.slice('review.'.length);
-      const entry = ir.review.find((r) => r.key === key);
+      const [prefix, ...rest] = slot.source.split('.');
+      const key = rest.join('.');
+      const entries = prefix === 'owner' ? ir.owners : ir.review;
+      const entry = entries.find((r) => r.key === key);
       // 没有数据就不写：该槽位保留模板占位（D9）。
       if (!entry) continue;
       pushText(updates, missing, slot.name ?? slotId, slot.name ? named[slot.name] : undefined, entry.value);

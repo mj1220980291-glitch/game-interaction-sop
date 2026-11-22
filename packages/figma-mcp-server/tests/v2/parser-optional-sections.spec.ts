@@ -206,4 +206,18 @@ describe('审核情况', () => {
       { key: 'UI', value: '李四' }
     ]);
   });
+
+  it('跟进人段：键值行解析为 owners', () => {
+    const r = parseV2(withSections('## 跟进人\n\n策划：张三\n程序: 李四\n'));
+    expect(r.ir?.owners).toEqual([
+      { key: '策划', value: '张三' },
+      { key: '程序', value: '李四' }
+    ]);
+    expect(r.ir?.review).toEqual([]);
+  });
+
+  it('没有跟进人段 → owners 为空数组', () => {
+    const r = parseV2(BASE);
+    expect(r.ir?.owners).toEqual([]);
+  });
 });

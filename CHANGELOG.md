@@ -7,12 +7,13 @@
 - 渲染改为声明驱动：新增 `render/blocks/{plan,text,list,table,repeat,roles,badge}.ts`；`fillTop` / `fillChapter` 不再按写死槽位名查找；顶部新增块（修订记录 / 需求概述 / 审核情况）可写入。
 - 标号新增 `badge.mode = instance`（每簇复用标题行 `序号` 实例）与 `numbering: per-section | global`；簇级 `@角色` 支持实例化 `职位=…注意` 变体。
 - 渲染修复：嵌套行克隆挂错父级、表格多余模板行未删、列表行写错 TEXT、角色标签被误清空、正文条目继承有序列表、同步按能力值误读标号。
-- md 新增三段可选内容：`## 需求概述` / `## 修订记录`（Markdown 表格四列校验，`V2_R1/R2`）/ `## 审核情况`（`V2_W_REVIEW_KEY_UNMAPPED`）。
+- md 新增三段可选内容：`## 需求概述` / `## 修订记录`（Markdown 表格四列校验，`V2_R1/R2`）/ `## 审核情况`（`V2_W_REVIEW_KEY_UNMAPPED`）；另增 `## 跟进人`（键值行 → `owner.<键>` 槽位，草案自动识别）。
+- 燕云章节组件按源稿比例重排（2680 宽 / 舞台 2400 / 说明栏 1775 覆盖在 `x=625`），`chapterWidth` 同步 2680。
 - 对账：stamp 增加 `lid`（`blockId/slotId[#行序]`）并在写回时透传；重复标识报 `V2_W_TEMPLATE_LAYOUT_IDENTITY_AMBIGUOUS`；配对仍以文本为稳定键（原因见 delta spec）。
 - 新工具 `figma_confirm_template_layout`：确认草案（清 `draft`）、改槽位 / 部件、增删块，校验后写回 `template.json`（仅改 `schema_version` + `layout`）。
 - 真机：官方 1.14 `203:1320` / 蛋仔 `203:1577` / 旧稿清洗 `203:2797` / 燕云 `204:2995` 各渲染 + 两次同步零变更；燕云声明化稿 `218:1386`（四块 / 角色标签 / 序号 1-2 / 分组段落 / 列宽 1775 / 居中）两次同步零变更。
 - `npm run sandbox:newuser` 8/8 步 pass（`docs/pilot/reports/20261119-162428.md`）。
-- `tsc` 通过；全量串行 **98 文件 / 877 测试**（基线 90 / 800）。
+- `tsc` 通过；全量串行 **98 文件 / 881 测试**（基线 90 / 800）。
 
 ## 未发布 — 能力契约 change 归档
 

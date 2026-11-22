@@ -394,6 +394,53 @@ UI：李四
     expect(h.byName(r.rootId, '修订内容').map((n) => n.characters)).toEqual(['初稿', '补图']);
   });
 
+  it('跟进人块：owner.* 槽位写入', async () => {
+    const md = `${MD}
+## 跟进人
+
+策划：张三
+程序：李四
+`;
+    const parsed = parseV2(md);
+    const pack = makePack();
+
+    const h = partsBackend({ id: 'p', name: 'P', type: 'PAGE' });
+    h.registerComponent('k-top', {
+      ...topSpec(),
+      children: [
+        ...topSpec().children!,
+        {
+          id: 't-follow',
+          name: '跟进人',
+          type: 'FRAME',
+          width: 600,
+          height: 60,
+          children: [
+            { id: 't-f1', name: '策划', type: 'TEXT', characters: '旧策划', width: 200, height: 40 },
+            { id: 't-f2', name: '程序', type: 'TEXT', characters: '旧程序', width: 200, height: 40 }
+          ]
+        }
+      ]
+    });
+    h.registerComponent('k-chapter', chapterSpec());
+    h.registerComponent('k-cluster', clusterSpec());
+
+    const layout = explicitLayout();
+    layout.blocks.push({
+      id: 'top-followers',
+      part: 'top',
+      repeat: 'none',
+      slots: {
+        策划: { kind: 'text', name: '策划', source: 'owner.策划' },
+        程序: { kind: 'text', name: '程序', source: 'owner.程序' }
+      }
+    });
+
+    const r = await renderFromParts({ ir: parsed.ir!, pack, layout, backend: h.backend });
+    expect(h.byName(r.rootId, '策划')[0]?.characters).toBe('张三');
+    expect(h.byName(r.rootId, '程序')[0]?.characters).toBe('李四');
+  });
+
   it('三段无数据时顶部块零写入，保留模板原文（D9）', async () => {
     const parsed = parseV2(MD);
     const pack = makePack();

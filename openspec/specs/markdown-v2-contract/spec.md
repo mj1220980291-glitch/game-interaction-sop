@@ -488,6 +488,18 @@ Parser MUST NOT 为此新增校验码。skill 侧 `references/markdown-v2-spec.m
 - **WHEN** 表格只有三列
 - **THEN** 解析 SHALL 失败，错误信息 SHALL 指出缺少的列名
 
+### Requirement: 跟进人段 SHALL 用键值行
+
+文档 MAY 包含一个 `## 跟进人` 段，内容 SHALL 为若干 `键名：值` 行（中英文冒号均可）；键名到槽位的映射由模板结构声明提供（声明来源前缀 `owner`）。未在声明清单里的键 SHALL 被忽略，渲染保留模板占位。
+
+#### Scenario: 键值齐全
+- **WHEN** 段内有 `策划：张三` 与 `程序：李四`，声明中两者都映射到槽位
+- **THEN** 渲染 SHALL 分别写入对应槽位
+
+#### Scenario: 无该段
+- **WHEN** 文档没有 `## 跟进人`
+- **THEN** 解析 SHALL 成功，`owners` 为空数组，对应块零写入
+
 ### Requirement: 审核情况段 SHALL 用键值行
 
 文档 MAY 包含一个 `## 审核情况` 段，内容 SHALL 为若干 `键名：值` 行（中英文冒号均可）。键名到槽位的映射由模板结构声明提供；不在声明清单里的键 SHALL 记软警告 `V2_W_REVIEW_KEY_UNMAPPED` 并忽略。

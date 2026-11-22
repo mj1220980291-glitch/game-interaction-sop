@@ -83,11 +83,39 @@ describe('draftLayout', () => {
     expect(gaps.map((g) => g.what).join('\n')).toContain('修订原因');
   });
 
-  it('跟进人块只记 gap（数据来源不明确）', () => {
-    const nodes = [...topNodes(), { id: '20', name: '跟进人', type: 'FRAME' }];
+  it('跟进人块生成 owner 来源的槽位', () => {
+    const nodes: DraftNode[] = [
+      ...topNodes(),
+      {
+        id: '20',
+        name: '跟进人',
+        type: 'FRAME',
+        parentId: '1',
+        characters: undefined
+      },
+      { id: '21', name: '策划', type: 'TEXT', parentId: '20' },
+      { id: '22', name: '程序', type: 'TEXT', parentId: '20' }
+    ];
     const { layout, gaps } = draftLayout({ caps: DEFAULT_CAPABILITIES, topNodes: nodes });
+    const followers = layout.blocks.find((b) => b.id === 'top-followers');
+    expect(followers).toBeDefined();
+    expect(followers!.slots!.策划).toEqual({
+      kind: 'text',
+      name: '策划',
+      source: 'owner.策划'
+    });
+    expect(followers!.slots!.程序!.source).toBe('owner.程序');
+    expect(gaps.map((g) => g.what).join('\n')).not.toContain('跟进人');
+    expect(validateLayout(layout).ok).toBe(true);
+  });
+
+  it('「跟进人员名单」不会被误认成跟进人块', () => {
+    const nodes: DraftNode[] = [
+      ...topNodes(),
+      { id: '30', name: '跟进人员名单', type: 'FRAME', parentId: '1' }
+    ];
+    const { layout } = draftLayout({ caps: DEFAULT_CAPABILITIES, topNodes: nodes });
     expect(layout.blocks.map((b) => b.id)).not.toContain('top-followers');
-    expect(gaps.map((g) => g.what).join('\n')).toContain('跟进人');
   });
 
   it('声明槽位在部件里不存在 → gap', () => {
