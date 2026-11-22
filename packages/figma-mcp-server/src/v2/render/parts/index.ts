@@ -1128,6 +1128,12 @@ async function ensureRoleTags(
   const { nodes } = await backend.scanSubtree(clusterRoot.id, 400);
   const carrier = nodes.find((n) => n.name === CLUSTER_SLOTS.roleFrame);
   if (!carrier) return;
+  // 旧式载体（里头是一串 `@角色` 文本）由 syncRoleCarriers 显隐，不要再去 import 变体实例：
+  // 那些 key 可能取不到，会把整轮渲染挂住。
+  const legacyTexts = nodes.filter(
+    (n) => n.type === 'TEXT' && (n.characters ?? '').trim().startsWith('@')
+  );
+  if (legacyTexts.length > 0) return;
   const have = new Set(
     nodes
       .filter((n) => String(n.name ?? '').startsWith(prefix))
