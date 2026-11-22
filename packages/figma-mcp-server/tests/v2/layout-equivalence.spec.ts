@@ -421,6 +421,158 @@ UI：李四
     expect(h.byName(r.rootId, '审核人')[0]?.characters).toBe('旧审核');
   });
 
+  it('嵌套行模板：克隆挂回模板父级，概述行只写正文', async () => {
+    const md = `${MD}
+## 需求概述
+
+### 玩法目标
+
+让玩家快速理解战斗节奏。
+
+## 修订记录
+
+| 修订日期 | 修订人 | 修订内容 | 修订原因 |
+|---|---|---|---|
+| 2026-11-18 | 苗儿 | 初稿 | — |
+| 2026-11-19 | 阿花 | 补图 | 缺图 |
+`;
+    const parsed = parseV2(md);
+    const pack = makePack();
+
+    const h = partsBackend({ id: 'p', name: 'P', type: 'PAGE' });
+    h.registerComponent('k-top', {
+      ...topSpec(),
+      children: [
+        ...topSpec().children!,
+        {
+          id: 't-rev-wrap',
+          name: '修订记录',
+          type: 'FRAME',
+          width: 1200,
+          height: 100,
+          children: [
+            {
+              id: 't-rev-row',
+              name: '修订行',
+              type: 'FRAME',
+              width: 1200,
+              height: 48,
+              children: [
+                { id: 't-r1', name: '修订日期', type: 'TEXT', characters: '旧', width: 200, height: 40 },
+                { id: 't-r2', name: '修订人', type: 'TEXT', characters: '旧', width: 200, height: 40 },
+                { id: 't-r3', name: '修订内容', type: 'TEXT', characters: '旧', width: 400, height: 40 },
+                { id: 't-r4', name: '修订原因', type: 'TEXT', characters: '旧', width: 300, height: 40 }
+              ]
+            },
+            // 模板自带第二行：渲染必须把它删掉（产物行数 = 数据行数）
+            {
+              id: 't-rev-row2',
+              name: '修订行',
+              type: 'FRAME',
+              width: 1200,
+              height: 48,
+              children: [
+                { id: 't-s1', name: '修订日期', type: 'TEXT', characters: '模板残留', width: 200, height: 40 }
+              ]
+            }
+          ]
+        },
+        {
+          id: 't-note-wrap',
+          name: '概述块',
+          type: 'FRAME',
+          width: 1200,
+          height: 100,
+          children: [
+            {
+              id: 't-note-row',
+              name: '概述行',
+              type: 'FRAME',
+              width: 1200,
+              height: 60,
+              children: [
+                { id: 't-note-h', name: '小标题', type: 'TEXT', characters: '旧标题', width: 300, height: 40 },
+                { id: 't-note-b', name: '说明文本', type: 'TEXT', characters: '旧正文', width: 900, height: 40 }
+              ]
+            }
+          ]
+        }
+      ]
+    });
+    h.registerComponent('k-chapter', chapterSpec());
+    h.registerComponent('k-cluster', clusterSpec());
+
+    const layout = explicitLayout();
+    layout.blocks.push(
+      {
+        id: 'top-revisions',
+        part: 'top',
+        repeat: 'none',
+        table: {
+          template: '修订行',
+          columns: { 修订日期: '修订日期', 修订人: '修订人', 修订内容: '修订内容', 修订原因: '修订原因' }
+        }
+      },
+      {
+        id: 'top-overview-notes',
+        part: 'top',
+        repeat: 'none',
+        list: { template: '概述行', source: 'overview' }
+      }
+    );
+
+    const r = await renderFromParts({ ir: parsed.ir!, pack, layout, backend: h.backend });
+
+    const rows = h.byName(r.rootId, '修订行');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.parentId).toBe(rows[1]!.parentId);
+    expect(h.nodes.get(rows[0]!.parentId!)?.name).toBe('修订记录');
+    expect(h.byName(r.rootId, '修订内容').map((n) => n.characters).sort()).toEqual(['初稿', '补图']);
+
+    expect(h.byName(r.rootId, '说明文本')[0]?.characters).toBe('让玩家快速理解战斗节奏。');
+    expect(h.byName(r.rootId, '小标题')[0]?.characters).toBe('旧标题');
+    expect(h.byName(r.rootId, '概述行')[0]?.parentId).toBe(h.byName(r.rootId, '概述块')[0]?.id);
+  });
+
+  it('badge.mode=instance：每个簇的序号实例按簇序写数字', async () => {
+    const md = MD.replace(
+      '### 簇一\n\n@GUI\n- 条目一\n- 条目二\n',
+      '### 簇一\n\n@GUI\n- 条目一\n\n### 簇二\n\n@GUI\n- 条目二\n'
+    );
+    const parsed = parseV2(md);
+    expect(parsed.ok).toBe(true);
+    const pack = makePack();
+
+    const h = partsBackend({ id: 'p', name: 'P', type: 'PAGE' });
+    h.registerComponent('k-top', topSpec());
+    h.registerComponent('k-chapter', chapterSpec());
+    h.registerComponent('k-cluster', {
+      ...clusterSpec(),
+      children: [
+        ...clusterSpec().children!,
+        {
+          id: 'k-seq',
+          name: '序号',
+          type: 'GROUP',
+          width: 60,
+          height: 60,
+          children: [{ id: 'k-seq-t', name: '1', type: 'TEXT', characters: '1', width: 40, height: 40 }]
+        }
+      ]
+    });
+
+    const layout = explicitLayout();
+    layout.blocks.find((b) => b.id === 'cluster')!.badge = { mode: 'instance', labelSlot: '序号' };
+    const r = await renderFromParts({ ir: parsed.ir!, pack, layout, backend: h.backend });
+
+    const nums = h
+      .byName(r.rootId, '序号')
+      .map((n) => h.childrenOf(n.id)[0]?.characters)
+      .sort();
+    expect(nums).toEqual(['1', '2']);
+    expect(r.bubbles).toEqual([]);
+  });
+
   it('打标写入 blockId/slotId 标识，快照读回后零变更', async () => {
     const parsed = parseV2(MD);
     const pack = makePack();

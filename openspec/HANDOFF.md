@@ -1,6 +1,34 @@
 # 交接说明（2026-11-03）
 
-## 新对话从这里开始（2026-11-18：模板结构声明化，只写了 spec）
+## 新对话从这里开始（2026-11-22：模板结构声明化已归档，0.5.0 / skill 2.6.0）
+
+**状态**：`declare-template-structure` 阶段 0–7 全部完成并归档到 `openspec/changes/archive/2026-11-22-declare-template-structure/`；delta 已合入 `openspec/specs/{template-structure-declaration,template-render,render-reconcile,template-contract,markdown-v2-contract}`。基线 **98 文件 / 877 测试**。
+
+### 现在能做什么
+
+- pack 用 `layout.blocks` 声明结构与槽位（`schema_version: 2`）；老 pack（v1）零迁移，由 `generateLayout(capabilities)` 补等价声明。
+- 渲染 / 同步 / 契约文案全部读声明；槽位名不再写死。
+- 顶部新增块：`## 需求概述`（list）/ `## 修订记录`（table，四列）/ `## 审核情况`（`review.<键>` 槽位）；数据缺失时零写入、保留模板源文案。
+- 标号：`badge.mode = container | instance | none`，`instance` 为「每簇复用标题行 `序号` 实例」；`numbering: per-section | global`。
+- 角色：簇级 `@角色` 会用 `roleBlock.variantPrefix`（如 `职位=`）+ `variantKeys` 实例化；也可在簇组件里预置变体实例由显隐逻辑处理。
+- 编译 `phase=verify` 生成 `draft: true` 草案（含四块识别 + gap）；`figma_confirm_template_layout` 确认并写回。
+
+### 立刻要做的下一步
+
+1. **燕云整篇宽度**：章节组件 4694 vs 源稿 2400（说明栏已对齐 1775）。要彻底一致需按源稿重编章节组件，属模板工作量。
+2. `跟进人` 块目前无 md 数据源（零写入保留占位）；需要时给 md 加数据段并补声明槽位。
+3. 真机复测清单：官方 1.14 `203:1320` / 蛋仔 `203:1577` / 旧稿清洗 `203:2797` / 燕云 v1 `204:2995` / 燕云声明化 `218:1386`（沙盒页 `159:2927`），均为渲染 + 两次同步零变更。
+4. 沙盒页上有若干测试稿（`215:*` / `216:*` / `218:*`）可清理，不影响引擎。
+
+### 真机踩过的坑（已修，留档）
+
+- 沙盒文件导入**远程**库组件 key 会超时（`Execution timed out after 5000ms`）——角色变体要么用本库 key，要么在组件里预置实例。
+- 组件里嵌套库实例会让 `importComponentByKeyAsync` 变慢甚至超时——载体里的变体改为分离帧后恢复。
+- `decideRoleKeepDelete` 原按 `@角色` 文本匹配，会把变体实例当多余删掉；现在只对 `@` 开头的 TEXT 生效。
+- `syncRoleCarriers` 原会清空「保留」实例的 `文本`；单段标签实例会被清成空色块，现在只在「标签 + 正文」两段式时清正文。
+- 构建后首调用常 MCP 60s 超时（worker 换人）：探活/重试即可，超时不代表失败，画布可能已写入。
+
+## 上一轮快照（2026-11-18：只写了 spec）
 
 **要做的事**：把模板方案从「按写死槽位名渲染 + 编译改造模板」改成「**pack 声明结构，引擎按声明执行**」。spec 已写完，**代码一行没动**，开发在新对话进行。
 

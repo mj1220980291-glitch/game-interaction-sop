@@ -2126,9 +2126,15 @@ export async function fillCluster(
     const info = await backend.getNodeInfo(primaryRoleFrame.id);
     if (info.childIds && info.childIds.length > 0) {
       const children = await backend.getNodesInfo(info.childIds);
-      const decision = decideRoleKeepDelete(children, cluster.roles);
-      if (decision.delete.length > 0) {
-        await backend.deleteNodes(decision.delete);
+      // 只有旧式「若干 `@角色` 文本」载体才按文本删；变体实例载体由 syncRoleCarriers 显隐。
+      const roleTexts = children.filter(
+        (c) => c.type === 'TEXT' && (c.characters ?? '').trim().startsWith('@')
+      );
+      if (roleTexts.length > 0) {
+        const decision = decideRoleKeepDelete(roleTexts, cluster.roles);
+        if (decision.delete.length > 0) {
+          await backend.deleteNodes(decision.delete);
+        }
       }
     }
   }

@@ -317,3 +317,19 @@ reconcile 的槽级填图（resize 组、删占位文案、清描边）失败时
 - **WHEN** md 删掉一条 `配图：` 同步后，又把它加回来同步，且没给 assetMap
 - **THEN** 同步 SHALL 完成，新槽 SHALL 是空占位，`warnings` SHALL 至少有一条 `V2_W_FIGURE_IMAGE_LOST`（删除时已发；有留痕时恢复时再发）
 
+
+### Requirement: 对账标识 SHALL 由声明 id 决定
+
+章节 / 簇 / 条目的 stamp SHALL 携带 `lid`（`blockId/slotId` 或 `blockId/slotId#行序`）；老 stamp（无 `lid`）SHALL 通过归一化层识别槽位，无法归一化时回落内容比对，SHALL NOT 因此批量误删。同一容器出现重复 `lid` 时 SHALL 报 `V2_W_TEMPLATE_LAYOUT_IDENTITY_AMBIGUOUS` 并保留两条。
+
+#### Scenario: 新文档两次同步
+- **WHEN** 声明化渲染产出的文档连续同步两次
+- **THEN** 两次 SHALL 均为 `changes: []` / `conflicts: []`
+
+#### Scenario: 老文档继续同步
+- **WHEN** 老文档（stamp 无 `lid`）在声明化升级后同步
+- **THEN** 引擎 SHALL 回落内容比对完成对账，SHALL NOT 产生批量误删
+
+### Requirement: 标号清单 SHALL 按声明形态读取
+
+同步读取画布标号时 SHALL 以声明的 `badge.mode` 为准：`instance` / `none` SHALL NOT 去气泡容器找标号，SHALL NOT 报「容器里一个标号都没有」。

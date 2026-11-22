@@ -76,50 +76,45 @@ TBD - created by archiving change engine-multi-part-template-render. Update Purp
 - **WHEN** 用带有原稿的 `蛋仔派对` 部件渲染另一份 md
 - **THEN** 产物中 SHALL 不含部件原稿的任何文本、截图填充或簇
 
-### Requirement: 槽位按统一命名读取
+### Requirement: 槽位按结构声明读取
 
-渲染 SHALL 只按统一槽位名读取槽位，SHALL NOT 在渲染期按形状推断槽位。
+渲染 SHALL 按 pack 的 `layout.blocks` 读取槽位；没有声明的老 pack SHALL 由默认声明生成器补等价声明后走同一路径。渲染 SHALL NOT 在渲染期按形状推断槽位，SHALL NOT 按写死的槽位名常量查找。
 
-关键槽位缺失时 SHALL 返回 `V2_RENDER_PART_SLOT_MISSING` 并指明部件与槽位名，SHALL NOT 用相邻节点顶替。
+声明槽位在部件中缺失时 SHALL 返回 `V2_RENDER_PART_SLOT_MISSING`（结构性块）或 `V2_W_TEMPLATE_LAYOUT_SLOT_MISSING`（数据字段）并指明块与槽位名，SHALL NOT 用相邻节点顶替。
 
 兼容读法 SHALL 只读、不写：`职能标记` 缺失时接受 `Frame 4273*` 前缀；`标号/母版` 缺失时取 `气泡` 下第一个 `标号/*`。
 
 #### Scenario: 关键槽位缺失
-- **WHEN** 章节部件内没有 `Text` 簇容器
-- **THEN** 渲染 SHALL 在建画布前返回 `V2_RENDER_PART_SLOT_MISSING`，错误信息含 `chapter.Text`
+- **WHEN** 章节部件内没有声明为 `section.clusters` 的簇容器
+- **THEN** 渲染 SHALL 在建画布前返回 `V2_RENDER_PART_SLOT_MISSING`，错误信息含块 id 与槽位名
 
 #### Scenario: 旧命名部件仍可渲染
 - **WHEN** 部件里的职能标签帧仍叫 `Frame 427319720`
 - **THEN** 渲染 SHALL 正常按职能填充，且 SHALL NOT 修改该部件
 
-### Requirement: 8 项能力在渲染期生效
+### Requirement: 渲染 SHALL 由结构声明驱动
 
-渲染 SHALL 逐项按 `capabilities` 取值决定行为，SHALL NOT 一律按缺省值执行。
+渲染 SHALL 遍历 `layout.blocks`：`text` 槽位写文字、`list` 按行模板克隆（正文取行内最后一段 TEXT）、`table` 按列映射填行并删除多余模板行、`repeat` 按章节/簇循环、`roles` 按声明形态实例化、`badge` 按 `mode` 生成或改数字（`instance` 每簇复用标题行序号实例）。渲染 SHALL NOT 依赖写死的槽位名常量或能力枚举。
 
-| 能力 | 取值 | 渲染行为 |
-|---|---|---|
-| `overview` | `two-frames` | 填 `功能背景` 与 `核心交互` 两栏 |
-| | `single-block` | 只填一栏，另一栏隐藏 |
-| | `none` | 不填；md 含总览时拒绝 |
-| `badgeSlot` | `container` | 在 `气泡` 内摆标号 |
-| | `manual` / `none` | 不摆标号并记缺口 |
-| `numberBadge` | `text` | 直接写编号文本 |
-| | `instance` | 写实例内 `#Number`，保留实例样式 |
-| | `none` | 不写编号并记缺口 |
-| `roleAnnotation` | `component-variant` | 按职能保留 / 切换变体 |
-| | `inline-suffix` | 职能写入文本句尾 |
-| | `none` | 忽略 `@职能` 并告警 |
-| `figure` | `named-group` / `first-non-text` | 统一按 `配图` 槽位填充 |
-| | `none` | 丢弃配图并告警 |
-| `column` | `right` / `bottom` | 按测量坐标排布簇，无写死几何常量 |
+#### Scenario: 未声明的节点
+- **WHEN** 部件里存在节点，但声明中没有对应槽位
+- **THEN** 渲染 SHALL 不写入该节点，且 SHALL 记一条 `V2_W_TEMPLATE_LAYOUT_BLOCK_HIDDEN` 级别的诊断
 
-#### Scenario: 单块总览
-- **WHEN** `capabilities.overview = single-block` 且 md 只有一个总览段落
-- **THEN** 渲染 SHALL 只填一栏，SHALL NOT 报错
+#### Scenario: 新增顶部块
+- **WHEN** 声明含 `top-revisions`（table）与 `top-review`（slots）两个块
+- **THEN** 渲染 SHALL 写入修订表行与审核槽位，SHALL NOT 依赖 `TOP_SLOTS` 常量
 
-#### Scenario: 实例编号保留样式
-- **WHEN** `capabilities.numberBadge = instance`
-- **THEN** 编号 SHALL 写入该实例内部 `#Number` 文本，SHALL NOT 删除实例
+#### Scenario: 无数据块零写入
+- **WHEN** md 缺少某块的数据段
+- **THEN** 渲染 SHALL 对该块零写入，产物保留模板源文案
+
+#### Scenario: 块级渲染失败可定位
+- **WHEN** 某块声明的槽位在实例中不存在
+- **THEN** 渲染 SHALL 继续写其它块，并产出 `V2_W_TEMPLATE_LAYOUT_SLOT_MISSING`（含块 id 与槽位名）
+
+### Requirement: 能力表 SHALL 作为默认声明生成器的输入
+
+能力表保留为「默认声明生成器 + 契约文案选择」的输入；渲染期 SHALL NOT 直接按能力取值分支（`column` / `clusterGroups` 的写作差异等非结构信息除外，需在代码中显式注释）。
 
 ### Requirement: 分组填充分叉
 

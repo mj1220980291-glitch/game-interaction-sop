@@ -62,12 +62,12 @@ function addAutoLayout(h: PartsBackend): Call[] {
   return calls;
 }
 
-function topSpec(): PNodeSpec {
+function topSpec(width = 1920): PNodeSpec {
   return {
     id: 't-root',
     name: '顶部',
     type: 'COMPONENT',
-    width: 1920,
+    width,
     height: 320,
     children: [{ id: 't-title', name: '文档标题', type: 'TEXT', characters: '旧', width: 300, height: 40 }]
   };
@@ -157,7 +157,7 @@ function clusterSpec(opts: { withFigure?: boolean } = {}): PNodeSpec {
 
 function setup(
   chapterOpts: { autoLayout?: boolean; imageY?: number } = {},
-  extra: { withFigure?: boolean } = {}
+  extra: { withFigure?: boolean; topWidth?: number; geometry?: Record<string, unknown> } = {}
 ) {
   const parsed = parseV2(extra.withFigure ? MD_FIGURE : MD);
   if (!parsed.ir) throw new Error(parsed.errors.map((e) => e.message).join('; '));
@@ -165,6 +165,7 @@ function setup(
     schema_version: 1,
     project: '测试项目',
     components: { top: 'k-top', chapter: 'k-chapter', cluster: 'k-cluster' },
+    ...(extra.geometry ? { geometry: extra.geometry } : {}),
     capabilities: {
       overview: 'none',
       clusterGroups: 'none',
@@ -179,7 +180,7 @@ function setup(
   if (!pack.ok) throw new Error(pack.errors.join('; '));
 
   const h = partsBackend({ id: 'page-root', name: 'Page', type: 'PAGE', width: 4000, height: 4000 });
-  h.registerComponent('k-top', topSpec());
+  h.registerComponent('k-top', topSpec(extra.topWidth));
   h.registerComponent('k-chapter', chapterSpec(chapterOpts));
   h.registerComponent('k-cluster', clusterSpec({ ...(extra.withFigure ? { withFigure: true } : {}) }));
   return { h, ir: parsed.ir, pack: pack.pack };
@@ -194,6 +195,25 @@ describe('renderFromParts 自适应', () => {
 
     expect(calls[0]).toMatchObject({ nodeId: r.rootId, mode: 'VERTICAL', hugHeight: true });
     expect(h.nodes.get(r.rootId)!.layoutMode).toBe('VERTICAL');
+  });
+
+  it('顶部比章节宽时，章节外框居中（counterAlign CENTER）', async () => {
+    const { h, ir, pack } = setup(
+      {},
+      {
+        topWidth: 2600,
+        geometry: { sectionShell: [{ padding: { top: 0, right: 0, bottom: 0, left: 0 } }] }
+      }
+    );
+    const calls = addAutoLayout(h);
+    const r = await renderFromParts({ ir, pack, pageId: 'page-root', backend: h.backend });
+
+    const rootCall = calls.find((c) => c.nodeId === r.rootId);
+    expect(rootCall?.counterAlign).toBe('CENTER');
+
+    const host = h.byName(r.rootId, '章节外框').at(-1);
+    expect(host).toBeDefined();
+    expect(calls.find((c) => c.nodeId === host!.id)?.counterAlign).toBe('CENTER');
   });
 
   it('配图占位文案贴在灰板下方（几何归一）', async () => {

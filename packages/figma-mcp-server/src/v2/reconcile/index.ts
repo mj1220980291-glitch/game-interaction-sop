@@ -191,6 +191,14 @@ export async function reconcileV2(
    * 重排了新增标号）；dryRun 不写，读到的仍是现状，同样有意义。
    */
   const readAllBadges = async (): Promise<void> => {
+    // 声明里的标号形态优先：`instance`（序号实例）/ `none` 都没有图上的气泡容器，
+    // 按能力值去读容器只会得到一条假的「一个标号都没有」。
+    const clusterBlock = partsPack?.layout?.blocks.find((b) => b.repeat === 'clusters');
+    const declaredMode = clusterBlock?.badge?.mode;
+    const badgeSlot =
+      declaredMode === 'instance' || declaredMode === 'none'
+        ? 'none'
+        : partsPack?.capabilities.badgeSlot;
     for (let i = 0; i < ir.sections.length; i += 1) {
       const section = ir.sections[i]!;
       const hit = chapterFor(i, section);
@@ -201,7 +209,7 @@ export async function reconcileV2(
         section.index,
         section.clusters.length,
         warnings,
-        partsPack?.capabilities.badgeSlot
+        badgeSlot
       );
       frames.forEach((n, k) => bubbles.push({ section: section.index, cluster: k + 1, nodeId: n.id }));
     }

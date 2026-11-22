@@ -279,7 +279,11 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
         let outer: NodeInfo | undefined;
         let inner: NodeInfo | undefined;
         let containerWidth = width;
-        for (const layer of sectionShell) {
+        const chapterInfo = await backend.getNodeInfo(chapter.id);
+        const chapterWidth = chapterInfo.absoluteBoundingBox?.width ?? containerWidth;
+        for (let li = 0; li < sectionShell.length; li += 1) {
+          const layer = sectionShell[li]!;
+          const isHost = li === sectionShell.length - 1;
           const frame = await backend.createFrame!({
             ...(input.pageId ? { parentId: input.pageId } : {}),
             name: '章节外框',
@@ -293,7 +297,8 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
             itemSpacing: 0,
             padding: layer.padding,
             hugHeight: true,
-            counterAlign: 'MIN'
+            // 顶部比章节宽时（燕云 5400 vs 4694），章节在壳里要居中，否则正文整体偏左。
+            counterAlign: isHost && chapterWidth < containerWidth - 1 ? 'CENTER' : 'MIN'
           });
           if (layer.fill && backend.setNodePaint) {
             await backend.setNodePaint({ nodeId: frame.id, fill: layer.fill });
@@ -935,6 +940,7 @@ async function fillChapter(
         // 组件变体：职能由「职能标记」实例承载，簇里的编辑器残留要先按 md 取舍，
         // 否则母版预置的三行会全部显示（真机 2026-11-16：燕云每簇多两行、同步 9 条 conflicts）。
         await syncRoleCarriers(backend, node, cluster, ctx.roleBlocks, ctx.warnings);
+        await ensureRoleTags(backend, node, cluster, ctx.roleBlocks);
       } else {
         await deleteMatching(b, node.id, (n) => isRoleFrameNode(n));
       }
@@ -981,7 +987,7 @@ async function fillChapter(
       const { nodes: clusterNodes } = await backend.scanSubtree(node.id, 20000);
       const layout = await collectClusterLayout(backend, node, effective, clusterNodes, ctx.roleBlocks);
       clusters.push(layout);
-      // `instance` 形态：序号实例在簇内，只改数字（不克隆标号母版）。
+      // `instance` 形态：序号实例在每个说明块（簇）的标题行，按 numbering 写簇序号。
       if (badgeRenderMode(clusterPlan.badge) === 'instance') {
         await writeInstanceBadge(
           backend,
@@ -1100,6 +1106,68 @@ async function fillChapter(
       nodeId: bubble.id
     }))
   };
+}
+
+/**
+ * 簇级 `@角色` → 右上角变体实例。
+ *
+ * 组件里通常有一个空的 `职能标记` 载体（绝对定位在标题行右侧）。这里按 md 的
+ * `cluster.roles` 逐个实例化声明的变体；已有的同名实例保留，不清空正文。
+ * 没有载体 / 没有 key 时静默跳过——老模板维持既有行为。
+ */
+async function ensureRoleTags(
+  backend: FigmaBackend,
+  clusterRoot: NodeInfo,
+  cluster: SemanticCluster,
+  roleBlocks: RoleBlockRuntime | undefined
+): Promise<void> {
+  if (!roleBlocks || cluster.roles.length === 0) return;
+  const prefix = roleBlocks.config.variantPrefix;
+  const { nodes } = await backend.scanSubtree(clusterRoot.id, 400);
+  const carrier = nodes.find((n) => n.name === CLUSTER_SLOTS.roleFrame);
+  if (!carrier) return;
+  const have = new Set(
+    nodes
+      .filter((n) => String(n.name ?? '').startsWith(prefix))
+      .map((n) => roleOfVariantName(String(n.name), prefix))
+      .filter((r): r is string => typeof r === 'string')
+  );
+  if (backend.setAutoLayout && carrier.layoutMode !== 'HORIZONTAL') {
+    try {
+      await backend.setAutoLayout({
+        nodeId: carrier.id,
+        mode: 'HORIZONTAL',
+        itemSpacing: 12,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        hugHeight: true,
+        counterAlign: 'CENTER'
+      });
+    } catch {
+      /* 载体不是自动布局也能摆，只是位置由模板决定 */
+    }
+  }
+  if (!backend.instantiateByKey) return;
+  // `- @角色：正文` 走条目路径（fillCluster 自己实例化），这里只补「簇级注记」的角色。
+  const bulletRoles = new Set(
+    cluster.bullets
+      .map((b) => parseRoleBullet(b)?.role)
+      .filter((r): r is string => typeof r === 'string')
+  );
+  for (const role of [...new Set(cluster.roles)]) {
+    if (have.has(role) || bulletRoles.has(role)) continue;
+    const key = roleBlocks.variantKeys?.get(role);
+    if (!key) continue;
+    try {
+      await backend.instantiateByKey({
+        componentKey: key,
+        parentId: carrier.id,
+        name: `${prefix}${role}`
+      });
+      have.add(role);
+    } catch {
+      // 变体 key 不可用（跨文件未发布 / 精简后端）时保持现状，不因标签缺一位中断整篇。
+    }
+  }
 }
 
 /**
@@ -1262,6 +1330,7 @@ async function syncRoleCarriers(
     if (parsed) mdBodies.set(parsed.role, parsed.text);
   }
   const { nodes } = await backend.scanSubtree(clusterRoot.id, 400);
+  const parentById = new Map(nodes.map((n) => [n.id, n.parentId]));
   let left = 0;
   for (const n of nodes) {
     if (n.id === clusterRoot.id) continue;
@@ -1280,6 +1349,18 @@ async function syncRoleCarriers(
       }
       continue;
     }
+    // 只有「标签 + 正文」两段式旧载体才清正文；单段的是标签实例（`职位=…注意`），
+    // 清空会把标签文字变成空色块。只用本次扫描结果判断，不再额外读节点。
+    const textCount = nodes.filter((t) => {
+      if (t.type !== 'TEXT') return false;
+      let p = t.parentId;
+      while (p) {
+        if (p === n.id) return true;
+        p = parentById.get(p);
+      }
+      return false;
+    }).length;
+    if (textCount <= 1) continue;
     const bodyId = await findRoleBlockBody(backend, n.id, roleBlocks.config.labelTextName);
     if (!bodyId) continue;
     try {

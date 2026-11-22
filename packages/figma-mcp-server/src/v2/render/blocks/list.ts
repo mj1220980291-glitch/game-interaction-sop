@@ -8,7 +8,7 @@
 import type { FigmaBackend } from '../../figma-client.js';
 import { SOFT_WARNING_CODES, type SoftWarning } from '../../ir.js';
 import type { ListDecl } from '../../template/layout-schema.js';
-import { findByName, firstTextChild } from './text.js';
+import { findByName, lastTextChild } from './text.js';
 
 export async function fillListRows(
   backend: FigmaBackend,
@@ -31,12 +31,14 @@ export async function fillListRows(
   }
 
   const out: string[] = [];
+  const parentFor = template.parentId ?? parentId;
   for (let i = 0; i < rows.length; i += 1) {
     const node =
       i === 0
         ? template
-        : await backend.cloneNode({ sourceId: template.id, parentId });
-    const text = await firstTextChild(backend, node.id);
+        : await backend.cloneNode({ sourceId: template.id, parentId: parentFor });
+    // 行模板若带小标题，正文在最后一段 TEXT 里。
+    const text = await lastTextChild(backend, node.id);
     if (text) await backend.setTextContent(text.id, rows[i]!);
     out.push(node.id);
   }

@@ -175,3 +175,17 @@ TBD - created by archiving change template-contract-and-probe. Update Purpose af
 - **WHEN** 模板包的部件里找不到 `chapter.Text`
 - **THEN** 渲染 SHALL 拒绝并提示重编，SHALL NOT 按形状猜一个容器顶替
 
+
+### Requirement: 模板包 SHALL 携带结构声明
+
+`schema_version: 2` 的模板包 SHALL 携带 `layout.blocks`（结构与槽位声明）；`schema_version: 1` 的老包 MAY 省略，加载时由默认声明生成器补等价声明。声明 SHALL 通过 `validateLayout()`（part 枚举、id 唯一、每块至少一类内容、槽位 name|nodeId 二选一、跨块槽位不重叠）。
+
+能力表字段保留，语义降级为「默认声明生成器的输入」。
+
+#### Scenario: v2 包缺声明
+- **WHEN** pack 声明 `schema_version: 2` 但没有 `layout`
+- **THEN** 加载 SHALL 失败并指出需要 `layout.blocks`
+
+#### Scenario: 老包零迁移
+- **WHEN** pack 为 `schema_version: 1`
+- **THEN** 加载 SHALL 成功，渲染/同步/契约文案 SHALL 使用生成器补出的等价声明

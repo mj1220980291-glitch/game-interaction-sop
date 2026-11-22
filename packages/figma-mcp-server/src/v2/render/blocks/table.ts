@@ -34,11 +34,12 @@ export async function fillTableRows(
   }
 
   const out: string[] = [];
+  const parentFor = template.parentId ?? parentId;
   for (let i = 0; i < rows.length; i += 1) {
     const node =
       i === 0
         ? template
-        : await backend.cloneNode({ sourceId: template.id, parentId });
+        : await backend.cloneNode({ sourceId: template.id, parentId: parentFor });
     for (const [column, slotName] of Object.entries(decl.columns)) {
       const value = rows[i]?.[column] ?? '';
       if (value.trim().length === 0) continue;
@@ -58,7 +59,7 @@ export async function fillTableRows(
   }
 
   // 模板自带多行时，把多余的行删掉：产物行数必须等于数据行数（D10）。
-  const parent = await backend.getNodeInfo(parentId);
+  const parent = await backend.getNodeInfo(parentFor);
   const siblings = parent.childIds?.length
     ? (await backend.getNodesInfo(parent.childIds)).filter(
         (n) => n.name === decl.template && n.id !== template.id && !out.includes(n.id)

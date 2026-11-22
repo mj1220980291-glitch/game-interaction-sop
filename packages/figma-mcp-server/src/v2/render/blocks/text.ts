@@ -61,3 +61,21 @@ export async function firstTextChild(
   const children = await backend.getNodesInfo(info.childIds);
   return children.find((c) => c.type === 'TEXT');
 }
+
+/**
+ * 取节点下的最后一个 TEXT 子节点。
+ *
+ * 列表行模板常是「小标题 + 说明」两段：要写的是后面那段正文，
+ * 不是小标题。单个 TEXT 的模板等价于 firstTextChild。
+ */
+export async function lastTextChild(
+  backend: FigmaBackend,
+  nodeId: string
+): Promise<NodeInfo | undefined> {
+  const info = await backend.getNodeInfo(nodeId);
+  if (info.type === 'TEXT') return info;
+  if (!info.childIds || info.childIds.length === 0) return undefined;
+  const children = await backend.getNodesInfo(info.childIds);
+  const texts = children.filter((c) => c.type === 'TEXT');
+  return texts[texts.length - 1];
+}
