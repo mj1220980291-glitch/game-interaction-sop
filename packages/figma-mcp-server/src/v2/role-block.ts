@@ -228,6 +228,11 @@ export function describeRoleBlock(
  * The TEXT inside a 职能标记 instance that holds the body.
  * The variant ships one label TEXT (named `文本`) plus one body TEXT; the body
  * is whichever TEXT is not the label. Falls back to the last TEXT child.
+ *
+ * 与 `reconcile/snapshot.ts` 的 `roleBodyNode` 同一口径（按模板声明的
+ * `labelTextName` 排除标签，不靠图层名）。差异只在空集兜底：这里取最后一个
+ * TEXT（渲染侧宁可写进标签，也不要静默不写），快照侧取首个（无正文时恒不相等，
+ * 于是判成手改而不是误判成干净）。
  */
 export async function findRoleBlockBody(
   backend: FigmaBackend,

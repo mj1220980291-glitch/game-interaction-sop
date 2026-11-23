@@ -1,5 +1,170 @@
 # 交接说明（2026-11-03）
 
+## 新对话从这里开始（2026-11-24：接手「三个包都能完美用」）
+
+### 一句话状态
+
+`merge-dual-role-annotations`（职能双写法合并）已完成、归档、真机验收通过。版本 **0.5.1 / skill 2.6.1**，全量 **99 文件 / 890 测试**，`tsc` 通过。本地已提交（**未 push**）。三包可用性：**官方 1.14 ✅ / 蛋仔 ✅（除「单簇 ≥4 条目」同步缺陷）/ 燕云 ❌（章节内容溢出）**。
+
+**下一个对话的目标：让三个包都能完美用。** 两个已知缺陷见下方「待办」，按优先级排好了。
+
+### 仓库状态（接手先看）
+
+```bat
+git status -sb
+git log --oneline -8
+:: 全部为本地提交，origin/main 未更新；push 会一次推 GitHub + 内网 GitLab
+```
+
+- **未经用户确认不要 push**（用户明确说「先不推送」）
+- 归档：`openspec/changes/archive/2026-11-23-merge-dual-role-annotations/`
+- 正式 specs 已合入 delta：`markdown-v2-contract` / `capability-contract` / `render-reconcile-parts` / `template-render`
+
+### 本版（0.5.1）做了什么
+
+官方 1.14 有两种职能写法，语义不同，现在**可同簇并存**：
+
+| 写法 | 语义 | 产物 |
+|---|---|---|
+| 簇首 `@GUI @程序` 独立行 | 本条涉及的职能（参与方） | 簇内 `职能标记` 容器的彩色文字标签 |
+| `- @策划：需要输出配表` 条目 | 该职能要交付的内容 | `职能标记=#策划` 组件实例（彩色块） |
+
+实现要点：
+
+- 簇内含职能条目时，簇首 `@角色` 行可省略（`ParseV2Opts.roleLineOptionalWithRoleBullets`）
+- 正文 TEXT 按模板包 `roleBlock.labelTextName` 定位，不再靠图层名
+- 新增软告警 `V2_W_ROLE_BODY_AMBIGUOUS`
+- 修掉「同步把职能实例全判 `hand-edit`」：根因是 `readStampedTree` 对 `INSTANCE` **不下降**，
+  正文 TEXT 不在快照树里。现在额外采集一层 `instanceTexts`（树结构不变）
+
+### 真机证据（库文件 `jQf7zj33pzOGsGKO4d73OO`，页 `引擎验收 20261123` / `241:768`）
+
+| 稿 | root | 结果 |
+|---|---|---|
+| 官方 1.14 双写法 | `243:15075` | 渲染正确；二次同步 `changes/conflicts/preserved` **三空** |
+| 燕云声明化（短稿） | `244:15463` | 同步零变更（仅 `状态说明` foreign，历史一致），但**长稿溢出** |
+| 蛋仔（6 条目） | `245:18250` | 同步零变更（仅 `底部留白` foreign，历史一致） |
+| 蛋仔（**4 条目**） | `246:22562` | 渲染 OK，**同步失败** → 见待办 P1 |
+| 官方 1.14 全内容（9 簇） | `241:929` | 早期全量稿，含配图占位 |
+| 蛋仔全内容（9 簇） | `242:7686` | 早期全量稿 |
+
+### 待办
+
+#### P1 — 蛋仔「单簇 ≥4 条目」同步失败（0.5.1 复测仍在）
+
+复现（`246:22562`，md 4 条 bullet，一簇一章）：
+
+```json
+{ "code": "V2_RECONCILE_ITEM_OUT_OF_RANGE",
+  "message": "scratch 条目 {\"s\":0,\"c\":0,\"i\":3,\"part\":\"item\"} 在临时文档里找不到（该簇实测 3 条，ref 指向第 4 条）" }
+```
+
+- 画布产物正确（4 条都在）；只有 scratch 临时文档路径少一条
+- 3 条目时正常，4 条目必炸 → 边界在条目数
+- 入口：`src/v2/reconcile/index.ts:645`（抛错点）；需查 scratch 渲染 + `PartsDocLayout` 条目收集为何少一条
+- 怀疑与蛋仔「正文/规则」多宿主有关（6 个在主框 `Frame 808`、4 个在嵌套组 `Group 427319363`），
+  也可能是 `clusterItems` 的可见性/顺序过滤
+
+#### P2 — 燕云章节内容溢出（P1 修完后最重要）
+
+现象：长簇内容超出章节框被裁切，「1.3 蹲伏影响」以下看不见。
+
+根因（已在库里验证）：
+
+- `燕云 / 章节`（`188:38135`）的 `sect` 是 **HORIZONTAL** auto-layout，`舞台` FIXED 1350
+- `Text` 框（说明栏）是 `layoutPositioning: ABSOLUTE`、`x=625`、宽 1775，**绝对定位不参与父级高度计算**
+- 于是章节高度只按 `舞台` 撑到 2183，`Text` 内容（实测 4104）溢出框外
+
+已验证的两种修法：
+
+1. **把 `Text` 改 AUTO**：高度能撑开（章节 4937），但宽度变 4215，变成并排而非覆盖 → **不可用**
+2. **渲染后按 `Text` 实际高度回写章节高度**（改引擎）→ 推荐，尚未实施
+
+已做的库改动（**不在 git 里，下个对话必须知道**）：
+
+- `燕云 / 簇 v2`（`229:34987`）的 `layoutSizingVertical` 已由 `FIXED` 改为 `HUG`
+  （不改的话簇实例内容变多时不长高）。这是库文件里的真实改动，**未重新发布 key**
+
+#### P3 — 蛋仔模板配色（低优先，待设计师确认）
+
+`V2_W_TEXT_CONTRAST_LOW`：文字 `#000000` 压在背景 `#232429` 上，对比度 1.36:1，层名 `#Number`。
+不是渲染失败，是模板本身配色问题。
+
+### 三包验收清单（「完美可用」的定义）
+
+每包都要过这四条，缺一条不算完：
+
+```bat
+set "PATH=C:\Program Files\nodejs;%PATH%"
+cd packages\figma-mcp-server
+npx tsc -p tsconfig.json
+npx vitest run --no-file-parallelism    :: 必须串行，并行会撞 Windows 临时文件锁
+```
+
+1. **全内容稿渲染** `ok:true`，章节/簇/块数量与 md 一致，无内容缺失
+2. **同 md 二次同步** `changes: []` / `conflicts: []` / `preserved` 只有模板自身占位（`状态说明` / `底部留白` 这类）
+3. **改一条正文再同步** → 只出 1 条 update
+4. **长内容不溢出**（尤其燕云，2680 宽 + 1776 说明栏覆盖布局）
+
+### 环境事实（踩过的坑）
+
+- **改完代码必须重启 MCP**：运行中的 worker 不重载 `dist`。重启后返回体里 `engineVersion` 应为 `0.5.1`
+- **跨文件 import 组件会超时**（`Execution timed out after 5000ms`）。所以渲染/验证要落在**库文件内**
+  （`jQf7zj33pzOGsGKO4d73OO`），不要在沙盒文件里试
+- 沙盒文件 `0eoR7aPlpzIva8IdWATWkL` 的页 `159:2927` 已空（旧 7 份稿被清）
+- 渲染长稿时 MCP 宿主可能超时（60s），但**引擎可能仍在跑**——先在画布上数节点，再决定是否重试
+- `figma_execute` 返回体里带函数会报 `TypeError: not a function`，只返回纯数据
+- `图省事用 CLI`：`node scripts/dev/figma-call.mjs call <tool> <args.json>`，但**宿主占着 9223 时会退到 9224 连不上插件**
+
+### 关键代码位置
+
+| 位置 | 作用 |
+|---|---|
+| `src/v2/parser.ts` | md 解析与硬校验（角色行豁免在 `parseClusters`） |
+| `src/v2/capability-contract.ts` | 8 项能力唯一事实来源（改取值必须补表，否则 `tsc` 报错） |
+| `src/v2/render/parts/index.ts` | 多部件渲染主流程（章节/簇/职能载体/几何归一） |
+| `src/v2/render/parts/stamp-parts.ts` | 打标（`clusterItems` 决定哪些节点算条目） |
+| `src/v2/reconcile/snapshot.ts` | 快照（`roleBodyNode` / `instanceTexts`） |
+| `src/v2/reconcile/plan.ts` | 对账计划（`text()` 的 W/M/F 三值判定） |
+| `src/server/figmaConsoleBackend.ts` | Figma 桥后端（`readStampedTree` 的下降规则、`normalizeChapterLayout`） |
+| `assets/packs/*.json` | 三份模板包（default / 蛋仔派对 / 燕云接入验收20261113） |
+| `docs/templates/燕云声明化.md` | 燕云资产与限制 |
+| `packages/skill/references/template-1-14.md` | 官方 1.14 节点映射 + 两种职能写法对照 |
+
+### 不要做的事
+
+- ❌ 不要 `git push`（未经用户确认）；不要 `--force`
+- ❌ 不要改 remote（`origin` 配了两条 pushurl：GitHub + 内网 GitLab）
+- ❌ 不要提交 `node_modules/` / `dist/` / `coverage/`
+- ❌ 不要提交 `.interaction-sop/`（已 gitignore；当前 `template.json` = 燕云声明化包）
+- ❌ 不要在项目目录外执行 git
+- ❌ 不要手写组件 key（库重新发布会换 key，用 `figma_compile_template` 重取）
+
+## 新对话从这里开始（2026-11-23：职能双写法合并，0.5.1）
+
+**一句话状态**：`merge-dual-role-annotations` 阶段 1–5 完成并真机验收通过，已归档。版本 **0.5.1 / skill 2.6.1**，全量 **99 文件 / 890 测试**。
+
+**这一版解决什么**：官方 1.14 里两种职能写法语义不同，现在可同簇并存——
+簇首 `@GUI @程序` = 本条涉及的职能（参与方）；`- @策划：需要输出配表` = 该职能要交付的内容（彩色块组件）。
+
+- 簇内已有职能条目时，簇首 `@角色` 行可省略（`roleLineOptionalWithRoleBullets`）
+- 正文 TEXT 按模板包 `roleBlock.labelTextName` 定位，不再靠图层名
+- 新增 `V2_W_ROLE_BODY_AMBIGUOUS`
+- 修掉「同步把职能实例全判 `hand-edit`」：根因是 `readStampedTree` 对 INSTANCE 不下降，
+  现在额外采集一层子 TEXT（`instanceTexts`）
+
+**真机证据**（库文件 `jQf7zj33pzOGsGKO4d73OO`，页 `引擎验收 20261123` / `241:768`）：
+
+| 包 | root | 结果 |
+|---|---|---|
+| 官方 1.14 双写法 | `243:15075` | 两簇混合渲染正确；二次同步 `changes/conflicts/preserved` 三空 |
+| 燕云声明化 | `244:15463` | 同步零变更（仅 `状态说明` foreign，历史一致） |
+| 蛋仔派对 | `245:18250` | 同步零变更（仅 `底部留白` foreign，历史一致） |
+
+**仍未解决**：燕云章节内容溢出——`燕云 / 章节` 的 `Text` 是 `layoutPositioning: ABSOLUTE`，
+不参与父级 auto-layout，簇内容变多后溢出章节框（`229:34987` 的 `layoutSizingVertical`
+已从 FIXED 改成 HUG，根因仍在章节侧）。
+
 ## 新对话从这里开始（2026-11-23：交接，本地提交未推送）
 
 **一句话状态**：`declare-template-structure` 阶段 0–8 完成并归档；三项遗留（章节宽度 / 跟进人数据源 / 沙盒清理）、「燕云声明化包入库」、三份真实场景测试稿与复验均已完成。版本 **0.5.0 / skill 2.6.0**，全量 **99 文件 / 885 测试**。工作区干净，本地 **ahead 6**，**未 push**。唯一已知缺陷：蛋仔「单簇 ≥4 条目」同步失败（见下方待办）。

@@ -33,6 +33,13 @@ export interface ParseRule {
   overviewOptional: boolean;
   /** 是否要求簇首行 `@角色` 列表。 */
   roleLineOptional: boolean;
+  /**
+   * 簇内含 `- @角色：正文` 条目时簇首角色行可省略。
+   *
+   * 两种写法语义不同：簇首行是「本条涉及的职能」，条目是「该职能要交付的内容」。
+   * 只有交付要求、没有参与方的簇不该被迫写一行假 `@角色`。
+   */
+  roleLineOptionalWithRoleBullets?: boolean;
   /** 写了 `@角色` 也没有意义时（模板不表达职能）：只给一条软警告。 */
   roleLineIgnored: boolean;
 }
@@ -147,8 +154,13 @@ export const CAPABILITY_RULES: RuleTable = {
 
   roleAnnotation: {
     'component-variant': {
-      parse: { roleLineOptional: false },
-      contract: { roles: '职能写成独立一行 `@GUI @程序`（渲染为「职能标记」组件）。' },
+      parse: { roleLineOptional: false, roleLineOptionalWithRoleBullets: true },
+      contract: {
+        roles:
+          '簇首写独立一行 `@GUI @程序` 表示本条涉及的职能（渲染为簇级职能标签）；' +
+          '条目写 `- @策划：需要输出配表` 表示该职能要交付的内容（渲染为「职能标记」组件块）。' +
+          '两种写法可并存且语义不同；只写交付要求、没有参与方时，簇首 `@角色` 行可省略。'
+      },
       render: { roleBlocks: 'insert' }
     },
     'inline-suffix': {
@@ -214,12 +226,19 @@ export function ruleOf<K extends CapabilityKey>(caps: Capabilities, key: K): Cap
 export function parseOptsFor(caps: Capabilities): {
   overviewOptional?: boolean;
   roleLineOptional?: boolean;
+  roleLineOptionalWithRoleBullets?: boolean;
   roleLineIgnored?: boolean;
 } {
-  const opts: { overviewOptional?: boolean; roleLineOptional?: boolean; roleLineIgnored?: boolean } = {};
+  const opts: {
+    overviewOptional?: boolean;
+    roleLineOptional?: boolean;
+    roleLineOptionalWithRoleBullets?: boolean;
+    roleLineIgnored?: boolean;
+  } = {};
   if (ruleOf(caps, 'overview').parse?.overviewOptional) opts.overviewOptional = true;
   const role = ruleOf(caps, 'roleAnnotation').parse;
   if (role?.roleLineOptional) opts.roleLineOptional = true;
+  if (role?.roleLineOptionalWithRoleBullets) opts.roleLineOptionalWithRoleBullets = true;
   if (role?.roleLineIgnored) opts.roleLineIgnored = true;
   return opts;
 }

@@ -834,6 +834,21 @@ export interface StampedNodeRaw {
   /** The node's own first IMAGE fill hash, if any. */
   imageHash?: string | null;
   width?: number;
+  /**
+   * INSTANCE 的直接子 TEXT（名字 + 字符 + id）。
+   *
+   * 快照树**不下降**实例（`readStampedTree` 有意跳过 INSTANCE，否则实例内部节点
+   * 会被当成外来节点，且整棵树暴涨）。但职能实例的正文就藏在这一层——不单独取，
+   * 正文节点恒取不到，同步会把每个职能条目误判成「设计师手改过」。
+   */
+  instanceTexts?: InstanceText[];
+}
+
+/** 实例内一层的 TEXT 快照（只取同步需要的那几项）。 */
+export interface InstanceText {
+  id: string;
+  name: string;
+  characters: string;
 }
 
 export interface StampedTree {

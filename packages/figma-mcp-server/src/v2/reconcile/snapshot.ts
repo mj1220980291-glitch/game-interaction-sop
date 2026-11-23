@@ -157,7 +157,11 @@ function mergeWithTombstones<P>(
   return out;
 }
 
-export function buildSnapshot(tree: Tree, profile?: StructureProfile): DocSnapshot {
+export function buildSnapshot(
+  tree: Tree,
+  profile?: StructureProfile,
+  labelTextName: string = DEFAULT_LABEL_TEXT_NAME
+): DocSnapshot {
   const root = tree.root;
   const stamp = root.parsed as DocStamp;
   const structure = profile ?? profileFor(stamp);
@@ -245,7 +249,7 @@ export function buildSnapshot(tree: Tree, profile?: StructureProfile): DocSnapsh
     const ok = accept(s.sid, 'doc', c);
     if (ok) {
       presentSections.push({
-        ...snapSection(tree, c, s, accept, structure, warnings),
+        ...snapSection(tree, c, s, accept, structure, warnings, labelTextName),
         orphan: ok === 'orphan'
       });
     }
@@ -337,7 +341,8 @@ function snapSection(
   stamp: SectionStamp,
   accept: Accept,
   profile: StructureProfile,
-  warnings: SoftWarning[]
+  warnings: SoftWarning[],
+  labelTextName: string
 ): SnapSection {
   const byRole = (role: SlotRole) => tree.find(node.id, (n) => slotRole(n) === role);
   const main = byRole('main');
@@ -353,7 +358,7 @@ function snapSection(
       const ok = s?.kind === 'cluster' ? accept(s.cid, stamp.sid, c) : false;
       if (s?.kind === 'cluster' && ok) {
         clustersPresent.push({
-          ...snapCluster(tree, c, s, accept, profile, warnings),
+          ...snapCluster(tree, c, s, accept, profile, warnings, labelTextName),
           orphan: ok === 'orphan'
         });
       } else if (!s || s.kind === 'cluster') {
@@ -428,7 +433,8 @@ function snapCluster(
   stamp: ClusterStamp,
   accept: Accept,
   profile: StructureProfile,
-  warnings: SoftWarning[]
+  warnings: SoftWarning[],
+  labelTextName: string
 ): SnapCluster {
   const byRole = (role: SlotRole) => tree.find(node.id, (n) => slotRole(n) === role);
   const present: SnapItem[] = [];
@@ -454,7 +460,7 @@ function snapCluster(
         node: c,
         stamp: s,
         orphan: ok === 'orphan',
-        ...(s.t === 'role' ? { bodyNode: roleBodyNode(tree, c) } : {})
+        ...(s.t === 'role' ? { bodyNode: roleBodyNode(tree, c, labelTextName, warnings) } : {})
       });
     } else if (s && s.kind === 'slot') {
       lastStructural = c.id;
@@ -501,14 +507,51 @@ function snapCluster(
 }
 
 /**
- * Body TEXT of a 职能标记 instance: the first TEXT that is not the variant
- * label, else the first TEXT it has.
+ * Body TEXT of a 职能标记 instance.
+ *
+ * 按模板声明的 `labelTextName`（官方 `文本`）排除标签，其余 TEXT 取文档序第一个。
+ * 以前按「名字 ≠ 文本」判断——正文 TEXT 的名字其实是模板原句（`队友距离变化…`），
+ * 换一版模板就变，等于把模板图层名当契约。多于一个时告警并按文档序取第一个。
  */
-function roleBodyNode(tree: Tree, instance: TNode): TNode | undefined {
-  return tree.find(
-    instance.id,
-    (n) => n.type === 'TEXT' && n.name !== DEFAULT_LABEL_TEXT_NAME
-  ) ?? tree.find(instance.id, (n) => n.type === 'TEXT');
+function roleBodyNode(
+  tree: Tree,
+  instance: TNode,
+  labelTextName: string,
+  warnings?: SoftWarning[]
+): TNode | undefined {
+  const texts = tree
+    .findAll(instance.id, (n) => n.type === 'TEXT')
+    .filter((n) => n.name !== labelTextName);
+  if (texts.length > 0) return pickRoleBody(texts, instance, warnings);
+  // 快照树不下降 INSTANCE，正文 TEXT 只能从实例自带的那一份里取。
+  const inner = (instance.instanceTexts ?? [])
+    .filter((t) => t.name !== labelTextName)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      type: 'TEXT' as const,
+      childIds: [] as string[],
+      characters: t.characters
+    }));
+  if (inner.length === 0) return undefined;
+  return pickRoleBody(inner, instance, warnings);
+}
+
+/** 多个非标签 TEXT 时按文档序取第一个，并告警（变体应只有一个正文 TEXT）。 */
+function pickRoleBody<T extends TNode>(
+  texts: T[],
+  instance: TNode,
+  warnings?: SoftWarning[]
+): T | undefined {
+  if (texts.length > 1) {
+    warnings?.push({
+      code: SOFT_WARNING_CODES.W_ROLE_BODY_AMBIGUOUS,
+      message:
+        `「${instance.name}」里有 ${texts.length} 个非标签 TEXT，按文档序取第一个` +
+        `「${(texts[0]!.characters ?? '').slice(0, 20)}」；变体应只有一个正文 TEXT`
+    });
+  }
+  return texts[0];
 }
 
 export function roleTexts(tree: Tree, roleFrame: TNode): string[] {

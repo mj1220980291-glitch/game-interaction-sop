@@ -36,6 +36,7 @@ import {
   type SoftWarning
 } from './ir.js';
 import { isImageBullet, normalizeBulletText } from './reconcile/stamp.js';
+import { parseRoleBullet } from './role-block.js';
 import { isLegacyStatePrefix, parseStateLine } from './state-line.js';
 
 // --- Header field labels -------------------------------------------------
@@ -587,6 +588,11 @@ export interface ParseV2Opts extends ParseClustersOpts {
   overviewOptional?: boolean;
   /** `roleAnnotation` 为 `inline-suffix` / `none`：不要求簇首行 `@角色`。 */
   roleLineOptional?: boolean;
+  /**
+   * `roleAnnotation = component-variant`：簇内含 `- @角色：正文` 条目时，
+   * 簇首 `@角色` 行可省略（两种写法语义不同，见 merge-dual-role-annotations）。
+   */
+  roleLineOptionalWithRoleBullets?: boolean;
   /** `roleAnnotation = none`：写了 `@角色` 也没有意义，只给软警告。 */
   roleLineIgnored?: boolean;
   /**
@@ -628,15 +634,20 @@ function parseClusters(
     // 第一行非空必须是 @角色...（职能写在句尾的模板不要求）
     const firstNonEmpty = b.bodyLines.find((l) => l.trim().length > 0);
     const hasRoleLine = firstNonEmpty !== undefined && /^@\S/.test(firstNonEmpty.trim());
-    if (!hasRoleLine && !opts?.roleLineOptional) {
-      errors.push({
-        code: HARD_ERROR_CODES.C2_ROLE_LINE_MISSING,
-        message: `\`### ${b.title}\` 下方第一行必须是 \`@角色1 @角色2 ...\``,
-        line: absLine,
-        context: b.title
-      });
-      out.push({ order: i + 1, title: b.title, roles: [], groups: [], bullets: [] });
-      continue;
+    // `- @角色：正文` 条目本身携带职能：有它时簇首 `@角色` 行可省略。
+    // 两种写法语义不同（参与方 vs 交付要求），不能相互替代，但都可以省其中一种。
+    if (!hasRoleLine && opts?.roleLineOptional !== true) {
+      const hasRoleBullets = b.bodyLines.some((l) => parseRoleBullet(l) !== undefined);
+      if (!(opts?.roleLineOptionalWithRoleBullets === true && hasRoleBullets)) {
+        errors.push({
+          code: HARD_ERROR_CODES.C2_ROLE_LINE_MISSING,
+          message: `\`### ${b.title}\` 下方第一行必须是 \`@角色1 @角色2 ...\``,
+          line: absLine,
+          context: b.title
+        });
+        out.push({ order: i + 1, title: b.title, roles: [], groups: [], bullets: [] });
+        continue;
+      }
     }
     const roleLineText = hasRoleLine ? firstNonEmpty.trim() : '';
     if (hasRoleLine && opts?.roleLineIgnored) {

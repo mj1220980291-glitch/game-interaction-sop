@@ -136,6 +136,38 @@ describe('capability-contract：解析闸门等价（现状基线）', () => {
     expect(withRole.warnings.map((w) => w.code)).toContain('V2_W_ROLE_LINE_IGNORED');
   });
 
+  it('component-variant：含职能条目时簇首角色行可省略', () => {
+    const caps: Capabilities = { ...DEFAULT_CAPABILITIES, roleAnnotation: 'component-variant' };
+
+    // 无职能部门（只有普通条目）→ 仍报 C2。
+    expect(parseV2(MD_NO_ROLE, parseOptsFor(caps)).ok).toBe(false);
+
+    // 含 `- @策划：正文` → 豁免。
+    const withRoleBullet = MD_NO_ROLE.replace(
+      '### 入口规则\n',
+      '### 入口规则\n\n- @策划：阈值见配表\n'
+    );
+    const r = parseV2(withRoleBullet, parseOptsFor(caps));
+    expect(r.errors.map((e) => e.code)).not.toContain(HARD_ERROR_CODES.C2_ROLE_LINE_MISSING);
+    expect(r.ok).toBe(true);
+    expect(r.ir!.sections[0]!.clusters[0]!.bullets).toContain('@策划：阈值见配表');
+  });
+
+  it('component-variant：簇首角色行仍在时不报错', () => {
+    const caps: Capabilities = { ...DEFAULT_CAPABILITIES, roleAnnotation: 'component-variant' };
+    const md = MD_NO_ROLE.replace('### 入口规则\n', '### 入口规则\n@GUI @程序\n\n- @策划：阈值见配表\n');
+    const r = parseV2(md, parseOptsFor(caps));
+    expect(r.ok).toBe(true);
+    expect(r.ir!.sections[0]!.clusters[0]!.roles).toEqual(['GUI', '程序']);
+  });
+
+  it('inline-suffix / none：豁免不依赖职能条目', () => {
+    for (const value of ['inline-suffix', 'none'] as const) {
+      const caps: Capabilities = { ...DEFAULT_CAPABILITIES, roleAnnotation: value, overview: 'none' };
+      expect(parseV2(MD_NO_OVERVIEW, parseOptsFor(caps)).ok).toBe(true);
+    }
+  });
+
   it('overview 的总览要求与解析器一致', () => {
     for (const value of CAPABILITY_VALUES.overview) {
       const caps: Capabilities = { ...DEFAULT_CAPABILITIES, overview: value };

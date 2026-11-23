@@ -13,6 +13,7 @@ import { loadRoleBlocks } from '../../src/v2/role-block.js';
 import { stampPartsDoc } from '../../src/v2/render/parts/stamp-parts.js';
 import { Tree } from '../../src/v2/reconcile/tree.js';
 import { buildSnapshot } from '../../src/v2/reconcile/snapshot.js';
+import { PARTS_PROFILE } from '../../src/v2/reconcile/structure.js';
 import { planReconcile } from '../../src/v2/reconcile/plan.js';
 import { partsBackend, type PNodeSpec } from './helpers/parts-backend.js';
 
@@ -740,6 +741,137 @@ describe('component-variant：模板预置职能行按 md 角色取舍', () => {
     const { h, rootId } = await runRoles();
     const container = h.byName(rootId, '职能标记')[0]!;
     expect(container.visible).toBe(true);
+  });
+
+  it('正文 TEXT 名字任意时仍定位到正文', async () => {
+    // md 里带一条 `- @GUI：…` 职能条目，渲染出实例后再改正文 TEXT 名字。
+    const md = ONE_GUI_MD.replace('- 点击开始\n', '- 点击开始\n- @GUI：界面说明\n');
+    const { h, ir, pack } = setup(md);
+    const flat = clusterSpec();
+    h.registerComponent('k-cluster', {
+      ...flat,
+      children: [...flat.children!]
+    });
+    h.registerComponent('role-gui', {
+      id: 'role-GUI',
+      name: '职能标记=GUI',
+      type: 'COMPONENT',
+      children: [
+        { id: 'label-GUI', name: '文本', type: 'TEXT', characters: 'GUI' },
+        { id: 'body-GUI', name: '正文', type: 'TEXT', characters: '旧职能正文' }
+      ]
+    });
+    const loaded = await loadRoleBlocks(
+      h.backend,
+      { variantKeys: { GUI: 'role-gui' }, variantPrefix: '职能标记=', labelTextName: '文本' },
+      () => {}
+    );
+    if (!loaded?.ok) throw new Error('role runtime missing');
+    const r = await renderFromParts({
+      ir,
+      pack,
+      pageId: 'page-root',
+      backend: h.backend,
+      roleBlocks: loaded.runtime
+    });
+    // 正文 TEXT 改成模板原句那种长名字（官方模板的真实形状），再按 labelTextName 取正文。
+    for (const n of h.nodes.values()) {
+      if (n.type === 'TEXT' && n.name === '正文') {
+        n.name = '队友距离变化触发箭头的阈值、路径残影持续时长';
+      }
+    }
+    const stamps = new Map<string, string>();
+    h.backend.stampNodes = async (entries) => {
+      for (const entry of entries) stamps.set(entry.nodeId, JSON.stringify(entry.stamp));
+    };
+    await stampPartsDoc(h.backend, r.layout, ir, pack);
+    const snap = buildSnapshot(
+      new Tree({
+        nodes: [...h.nodes.values()].map((n) => ({
+          ...n,
+          childIds: n.children,
+          stamp:
+            n.id === r.rootId
+              ? JSON.stringify({ kind: 'doc', structure: 'parts', sections: [] })
+              : stamps.get(n.id)
+        })),
+        truncated: false,
+        strayScratchIds: []
+      }, r.rootId),
+      PARTS_PROFILE,
+      '文本'
+    );
+    const items = snap.sections.flatMap((s) => s.clusters.flatMap((c) => c.items)).filter((it) => it.t === 'role');
+    expect(items.length, '没渲染出职能实例').toBeGreaterThan(0);
+    for (const it of items) {
+      expect(it.bodyNode?.name, '正文节点取错（拿到标签或空）').not.toBe('文本');
+      expect(it.bodyNode?.characters).toBe(it.W);
+    }
+  });
+
+  it('实例不下降时靠 instanceTexts 定位正文，幂等同步无 hand-edit', async () => {
+    // 真机形状：快照树对 INSTANCE 不下降，正文 TEXT 只能在 instanceTexts 里。
+    const md = ONE_GUI_MD.replace('- 点击开始\n', '- 点击开始\n- @GUI：界面说明\n');
+    const { h, ir, pack } = setup(md);
+    const flat = clusterSpec();
+    h.registerComponent('k-cluster', { ...flat, children: [...flat.children!] });
+    h.registerComponent('role-gui', {
+      id: 'role-GUI',
+      name: '职能标记=GUI',
+      type: 'COMPONENT',
+      children: [
+        { id: 'label-GUI', name: '文本', type: 'TEXT', characters: 'GUI' },
+        { id: 'body-GUI', name: '队友距离变化触发箭头的阈值', type: 'TEXT', characters: '旧职能正文' }
+      ]
+    });
+    const loaded = await loadRoleBlocks(
+      h.backend,
+      { variantKeys: { GUI: 'role-gui' }, variantPrefix: '职能标记=', labelTextName: '文本' },
+      () => {}
+    );
+    if (!loaded?.ok) throw new Error('role runtime missing');
+    const r = await renderFromParts({
+      ir,
+      pack,
+      pageId: 'page-root',
+      backend: h.backend,
+      roleBlocks: loaded.runtime
+    });
+    const stamps = new Map<string, string>();
+    h.backend.stampNodes = async (entries) => {
+      for (const entry of entries) stamps.set(entry.nodeId, JSON.stringify(entry.stamp));
+    };
+    await stampPartsDoc(h.backend, r.layout, ir, pack);
+    // 模拟真机：实例节点不下沉子级，正文直接挂在 instanceTexts 上。
+    const nodes = [...h.nodes.values()].map((n) => {
+      const base = {
+        ...n,
+        childIds: n.type === 'INSTANCE' ? [] : n.children,
+        stamp: stamps.get(n.id)
+      };
+      if (n.type === 'INSTANCE') {
+        (base as { instanceTexts?: unknown }).instanceTexts = n.children
+          .map((cid) => h.nodes.get(cid))
+          .filter((c) => c?.type === 'TEXT')
+          .map((c) => ({ id: c!.id, name: c!.name, characters: c!.characters ?? '' }));
+      }
+      return base;
+    });
+    const snap = buildSnapshot(
+      new Tree({ nodes, truncated: false, strayScratchIds: [] }, r.rootId),
+      PARTS_PROFILE,
+      '文本'
+    );
+    const items = snap.sections.flatMap((s) => s.clusters.flatMap((c) => c.items)).filter((it) => it.t === 'role');
+    expect(items.length, '没渲染出职能实例').toBeGreaterThan(0);
+    for (const it of items) {
+      expect(it.bodyNode?.characters, '正文未从 instanceTexts 取到').toBe(it.W);
+    }
+    const planned = planReconcile(snap, ir);
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) throw new Error('plan failed');
+    expect(planned.plan.changes).toEqual([]);
+    expect(planned.plan.preserved.filter((p) => p.kind === 'hand-edit')).toEqual([]);
   });
 
   it('打标后重复规划不删角色行、零变更零冲突', async () => {

@@ -231,6 +231,11 @@ export const SOFT_WARNING_CODES = {
   W_ROLE_CARRIER_LEFT: 'V2_W_ROLE_CARRIER_LEFT',
   /** markdown — 模板不表达职能（roleAnnotation = none），写了 `@角色` 行会被忽略 */
   W_ROLE_LINE_IGNORED: 'V2_W_ROLE_LINE_IGNORED',
+  /**
+   * 同步 — 职能组件实例里有多个非标签 TEXT，无法确定哪个承载正文。
+   * 按文档序取第一个，并告警（变体应只有一个正文 TEXT）。
+   */
+  W_ROLE_BODY_AMBIGUOUS: 'V2_W_ROLE_BODY_AMBIGUOUS',
   W_HIDDEN_POOL_LEFT: 'V2_W_HIDDEN_POOL_LEFT',
   /**
    * render — 模板包已命中，但调用方仍传了 `template.fileKey/nodeId`。

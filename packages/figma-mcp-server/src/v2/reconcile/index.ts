@@ -30,7 +30,7 @@ import {
 import { buildSnapshot } from './snapshot.js';
 import { LEGACY_PROFILE, profileFor, type StructureProfile } from './structure.js';
 import { packHash, packComponents } from '../template/pack-hash.js';
-import { loadPartsPack } from '../template-config.js';
+import { DEFAULT_LABEL_TEXT_NAME, loadPartsPack } from '../template-config.js';
 import { isTransientBridgeError } from '../../server/retry.js';
 import { stampPartsDoc, type PartsDocLayout } from '../render/parts/stamp-parts.js';
 import { refreshChapterGeometry, relayoutBadges, readBadges } from '../render/parts/geometry.js';
@@ -153,7 +153,12 @@ export async function reconcileV2(
   // 改动记成 needs-new-node，这里再聚合一条可读告警。
   const canCreate = profile.id === 'parts' ? Boolean(partsPack) : true;
 
-  const snap = buildSnapshot(tree, profile);
+  const snap = buildSnapshot(
+    tree,
+    profile,
+    // 正文 TEXT 的定位按模板包声明，不靠图层名（名字是模板原句，会随重编变化）。
+    partsPack?.roleBlock?.labelTextName ?? DEFAULT_LABEL_TEXT_NAME
+  );
   const planned = planReconcile(snap, ir, {
     scope: input.scope,
     assetMap: input.assetMap,

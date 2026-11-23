@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 未发布 — 职能双写法合并（0.5.1 / skill 2.6.1）
+
+- `merge-dual-role-annotations`：官方 1.14 的两种职能写法语义不同，现支持同一簇并存。
+  - 簇首 `@GUI @程序` 独立行 = 本条涉及的职能（参与方）；`- @策划：需要输出配表` 条目 = 该职能要交付的内容（资源 / 功能 / 配置）
+  - 解析闸门放宽：`component-variant` 下簇内含职能条目时，簇首 `@角色` 行可省略（`roleLineOptionalWithRoleBullets`）
+  - 正文节点定位改为契约驱动：按 `roleBlock.labelTextName` 排除标签，不再靠图层名（官方正文 TEXT 名是模板原句，重编即失效）
+  - 新增软告警 `V2_W_ROLE_BODY_AMBIGUOUS`：职能实例内有多个非标签 TEXT 时按文档序取第一个并告警
+  - 修复：同步把职能实例全判成 `hand-edit`。真机根因是 `readStampedTree` 对 `INSTANCE` 不下降，正文 TEXT 不在快照树里，`bodyNode` 恒空 → 回落成实例节点（`characters: null`）→ 每个职能条目都判手改。改法：INSTANCE 额外采集一层直接子 TEXT（`instanceTexts`），树结构不变
+  - 契约文案随解析闸门更新；`packages/skill/references/template-1-14.md` 补两种写法对照表
+- 真机（`0.5.1`）：官方双写法 `243:15075` 渲染 + 二次同步 `changes/conflicts/preserved` 三空；蛋仔 `245:18250` / 燕云 `244:15463` 同步零变更
+- `tsc` 通过；全量串行 **99 文件 / 890 测试**（基线 885）。
+
 ## 未发布 — 模板结构声明化 change 归档（0.5.0 / skill 2.6.0）
 
 - `declare-template-structure` 阶段 0–7 完成并归档：`openspec/changes/archive/2026-11-22-declare-template-structure/`。

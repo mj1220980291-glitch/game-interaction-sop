@@ -24,7 +24,7 @@
 
 ### Requirement: 解析闸门 SHALL 由能力表推导
 
-`parseV2` SHALL 依据映射表的 `parse` 规则决定总览、职能行、簇内分组与配图条目是否必需。`roleAnnotation = none` 时 `@角色` 行 SHALL 可选：不写不报错，写了只产生软警告；`component-variant` 时 SHALL 必需。
+`parseV2` SHALL 依据映射表的 `parse` 规则决定总览、职能行、簇内分组与配图条目是否必需。`roleAnnotation = none` 时 `@角色` 行 SHALL 可选：不写不报错，写了只产生软警告；`component-variant` 时 SHALL 按「簇内是否含 `- @角色：正文` 条目」条件判定——含职能条目时角色行可省略，否则必需（`parse.roleLineOptionalWithRoleBullets`）。
 
 #### Scenario: roleAnnotation=none 不写角色行
 
@@ -33,8 +33,13 @@
 
 #### Scenario: component-variant 缺角色行
 
-- **WHEN** 模板 `roleAnnotation = component-variant`，簇首行不是 `@角色`
+- **WHEN** 模板 `roleAnnotation = component-variant`，簇首行不是 `@角色`，簇内也无职能条目
 - **THEN** 解析 SHALL 报 `V2_C2_ROLE_LINE_MISSING`
+
+#### Scenario: component-variant 的条件角色行
+
+- **WHEN** 模板包 `capabilities.roleAnnotation = component-variant`，簇内写了 `- @策划：需要输出配表`
+- **THEN** 契约文案 SHALL 说明两种写法的语义分工，SHALL NOT 宣称角色行无条件必写
 
 ### Requirement: 契约文本 SHALL 由同一张表生成
 

@@ -2360,6 +2360,12 @@ export function buildFigmaConsoleBackend(client: Client, fileKey?: string): Figm
             if (f) hash = f.imageHash;
           }
           const descend = 'children' in n && n.type !== 'INSTANCE';
+          // 实例不下降，但职能实例的正文 TEXT 在这一层：单独取一份。
+          const instanceTexts = n.type === 'INSTANCE' && 'children' in n
+            ? n.children
+                .filter((c) => c.type === 'TEXT')
+                .map((c) => ({ id: c.id, name: c.name, characters: c.characters }))
+            : null;
           nodes.push({
             id: n.id,
             name: n.name,
@@ -2369,7 +2375,8 @@ export function buildFigmaConsoleBackend(client: Client, fileKey?: string): Figm
             characters: n.type === 'TEXT' ? n.characters : null,
             stamp: n.getSharedPluginData(${JSON.stringify(STAMP_NAMESPACE)}, ${JSON.stringify(STAMP_KEY)}) || null,
             imageHash: hash,
-            width: 'width' in n ? n.width : null
+            width: 'width' in n ? n.width : null,
+            instanceTexts
           });
           if (descend) for (const c of n.children) queue.push(c);
         }
@@ -2394,7 +2401,16 @@ export function buildFigmaConsoleBackend(client: Client, fileKey?: string): Figm
           characters: raw['characters'] != null ? String(raw['characters']) : undefined,
           stamp: raw['stamp'] != null ? String(raw['stamp']) : undefined,
           imageHash: (raw['imageHash'] as string | null | undefined) ?? null,
-          width: typeof raw['width'] === 'number' ? (raw['width'] as number) : undefined
+          width: typeof raw['width'] === 'number' ? (raw['width'] as number) : undefined,
+          ...(Array.isArray(raw['instanceTexts'])
+            ? {
+                instanceTexts: (raw['instanceTexts'] as Array<Record<string, unknown>>).map((t) => ({
+                  id: String(t['id']),
+                  name: String(t['name'] ?? ''),
+                  characters: String(t['characters'] ?? '')
+                }))
+              }
+            : {})
         })),
         truncated: r.truncated,
         pageId: r.pageId ?? undefined,
