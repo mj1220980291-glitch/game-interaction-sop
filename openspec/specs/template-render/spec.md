@@ -163,13 +163,16 @@ TBD - created by archiving change engine-multi-part-template-render. Update Purp
 
 | 取值 | 策略 |
 |---|---|
-| `reuse` | 优先复用隐藏备用槽（设为可见），不足再克隆可见槽，超出部分隐藏而非删除 |
+| `reuse` | 隐藏备用槽保留为池子但不参与内容分配（见下），内容不足时克隆可见槽，超出部分删除可见槽 |
 | `ignore` | 先删除全部隐藏备用槽，再按需克隆可见槽 |
 | `absent` | 不存在池子，只按需克隆可见槽，多余可见槽删除 |
 
-#### Scenario: 复用隐藏槽
-- **WHEN** `hiddenPool = reuse`，某簇有 2 个隐藏内容行与 3 条内容
-- **THEN** 渲染 SHALL 复用 2 个隐藏槽 + 克隆 1 个可见槽，且 SHALL NOT 留下幽灵隐藏节点参与编号
+隐藏备用槽 SHALL NOT 被当作内容槽位写入：它的有效可见性可能来自隐藏祖先（蛋仔的 `Group 427319363` 自己是隐藏的，里面 4 条正文 `visible` 却是 true），单独把它设为可见不足以让它出现在版面上；组里还可能混有非内容节点。写进去的正文会是「看不见但占了一条」的幽灵条目——版面少一条、打标少一条，同步就会按 md 补插一条新条目。
+
+#### Scenario: 隐藏池不进内容分配
+- **WHEN** `hiddenPool = reuse`，某簇有 2 条有效可见内容行、3 条藏在隐藏组里的内容行与 3 条内容
+- **THEN** 渲染 SHALL 只把 2 条可见行当槽位、再克隆 1 个可见槽，三条内容 SHALL 全部落在有效可见节点上
+- **AND** 隐藏池里的 3 条 SHALL 保持隐藏、文字原样，且 SHALL NOT 参与打标清单
 
 #### Scenario: 忽略隐藏槽
 - **WHEN** `hiddenPool = ignore`
@@ -347,6 +350,13 @@ md 与模板能力冲突时，渲染 SHALL 在建立任何画布节点之前失�
 **同步（reconcile）路径 SHALL 在全部写入之后、写文档标记之前，对每个章节执行同一次复位**（不只是检测到超限的章节）。
 
 引擎 SHALL NOT 对自动布局章节执行「两列底边对齐」式的左列拉伸（`resizeNode(left, w, taller)`）——那会把 HUG 改成固定高，且同步会把它当既成事实越滚越大。
+
+收尾复位 SHALL 处理绝对定位覆盖层：容器里有 `layoutPositioning = ABSOLUTE` 的子级时（燕云 `sect` 里的说明栏 `x=625` / 宽 1775），该子级不参与父级 auto-layout 的高度计算，内容变长后会被章节裁掉。复位 SHALL 自底向上把这类容器按「所有子级下沿 + `paddingBottom`」定高（`layoutSizingVertical = FIXED` 后 resize），父级 HUG 链随之撑开。
+
+#### Scenario: 说明栏绝对定位在章节里
+
+- **WHEN** 章节的 `sect` 是横向自动布局，舞台固定 1350，说明栏是 `ABSOLUTE` 子级且内容实测 5706
+- **THEN** `sect` 高度 SHALL 被定到 ≥ 5706，章节高度 SHALL ≥ 内容下沿，说明栏内容 SHALL NOT 被裁切
 
 #### Scenario: 左列只有一张主图
 

@@ -67,7 +67,7 @@ import {
 import { renderFromParts, type PartsSummary } from './render/parts/index.js';
 import type { TemplatePack } from './template/schema.js';
 import { DEFAULT_CAPABILITIES } from './template/schema.js';
-import { stampPartsDoc, type PartsDocLayout } from './render/parts/stamp-parts.js';
+import { stampPartsDoc, visibleIds, type PartsDocLayout } from './render/parts/stamp-parts.js';
 import { isRoleFrame } from './template-slots.js';
 import { splitRuns, runMemberIds } from './template/runs.js';
 import {
@@ -2229,9 +2229,16 @@ async function fillBlockContent(
 ): Promise<void> {
   const { allDescendants, bullets, imageSeed } = p;
 
+  // 隐藏备用池（`hiddenPool: reuse` 时 `resetHiddenPool` 不删）里的正文不能当槽位用：
+  // 写进去也是隐藏的，版面少一条、打标也少一条，同步就以为这条被删了。
+  // 有效可见性要按祖先链算——蛋仔的 `Group 427319363` 自己是隐藏的，里面三条正文
+  // 的 `visible` 却是 true。
+  const visible = visibleIds(allDescendants);
   const bulletTexts = allDescendants.filter(
     (n) =>
-      n.type === 'TEXT' && n.name === SECTION_CHILD_NAMES.clusterBulletText
+      n.type === 'TEXT' &&
+      n.name === SECTION_CHILD_NAMES.clusterBulletText &&
+      visible.has(n.id)
   );
 
   // 嵌套正文复用顺序构建，但追加到正文自身宿主；不扁平化编号/标题外壳。

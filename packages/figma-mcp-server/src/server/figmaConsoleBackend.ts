@@ -2301,6 +2301,30 @@ export function buildFigmaConsoleBackend(client: Client, fileKey?: string): Figm
             report.stretched.push({ id: child.id, name: child.name, before, after: child.height });
           }
         }
+        // 覆盖层（layoutPositioning = ABSOLUTE）不参与父级 auto-layout 的高度计算：
+        // 燕云的说明栏是 sect 里绝对定位的一栏（1775 宽、x=625），簇变多后它长到
+        // 4104，sect 却只按舞台的 1350 定高，整章 2183 把下面的内容裁掉。
+        // 自底向上补：容器里有绝对定位子级时，把容器定到「所有子级的下沿」。
+        const stack = [];
+        const collect = (n) => {
+          stack.push(n);
+          if ('children' in n) for (const c of n.children) collect(c);
+        };
+        collect(root);
+        for (let i = stack.length - 1; i >= 0; i--) {
+          const n = stack[i];
+          if (!('layoutMode' in n) || !n.layoutMode || n.layoutMode === 'NONE') continue;
+          if (!('children' in n)) continue;
+          if (!n.children.some((c) => c.layoutPositioning === 'ABSOLUTE')) continue;
+          let needed = 0;
+          for (const c of n.children) needed = Math.max(needed, c.y + c.height);
+          needed = Math.ceil(needed + (n.paddingBottom ?? 0));
+          if (needed <= n.height + 1) continue;
+          const before = n.height;
+          try { n.layoutSizingVertical = 'FIXED'; } catch (e) {}
+          n.resize(n.width, needed);
+          report.stretched.push({ id: n.id, name: n.name, before, after: needed });
+        }
         report.rootHeight = root.height;
         return report;
       `, 20000) as Record<string, unknown>;

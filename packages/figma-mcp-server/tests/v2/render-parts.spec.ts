@@ -268,13 +268,16 @@ describe('嵌套 none 簇', () => {
     };
   }
 
-  async function run(bullets: string[], hostName = 'text', options: { split?: boolean; missingRole?: boolean; caps?: Record<string, string> } = {}) {
+  async function run(bullets: string[], hostName = 'text', options: { split?: boolean; missingRole?: boolean; hiddenPool?: boolean; caps?: Record<string, string> } = {}) {
     const md = MD.slice(0, MD.indexOf('## 01.')) +
       `## 01. 设置面板\n\n### 打开设置\n@GUI @程序 @拼接\n\n${bullets.map((b) => `- ${b}`).join('\n')}\n`;
     const { h, ir, pack } = setup(md, { clusterGroups: 'none', ...options.caps });
     const nested = nestedSpec(hostName);
     if (options.split) nested.children!.push({ id: 'other-host', name: 'other', type: 'FRAME',
       children: [{ id: 'other-body', name: '正文/规则', type: 'TEXT', characters: '其他正文' }] });
+    // 蛋仔：隐藏组里还留着备用正文（`hiddenPool: reuse` 不删池子）。
+    if (options.hiddenPool) nested.children!.push({ id: 'pool-host', name: 'pool', type: 'GROUP', visible: false,
+      children: [{ id: 'pool-body', name: '正文/规则', type: 'TEXT', characters: '备用池正文' }] });
     h.registerComponent('k-cluster', nested);
     const keys = { GUI: 'role-gui', 程序: 'role-code', 拼接: 'role-join' };
     for (const [role, key] of Object.entries(keys)) {
@@ -372,6 +375,26 @@ describe('嵌套 none 簇', () => {
       caps: { figure: 'none' }
     });
     expect(r.warnings.some((w) => w.code === 'V2_W_FIGURE_DROPPED')).toBe(true);
+  });
+
+  it('隐藏备用池里的正文不算槽位：条目全部可见且与打标清单一致', async () => {
+    // 真机 246:22562（蛋仔 4 条目）：第 4 条被写进隐藏池的正文里，版面只剩 3 条，
+    // 同步按 md 4 条补插 → scratch 实测 3 条 → V2_RECONCILE_ITEM_OUT_OF_RANGE。
+    const { h, r } = await run(['一', '二', '三'], 'text', { hiddenPool: true, caps: { hiddenPool: 'reuse' } });
+    const visibleOf = (n: { id: string; visible?: boolean; parentId?: string }): boolean => {
+      let cur: { id: string; visible?: boolean; parentId?: string } | undefined = n;
+      while (cur) {
+        if (cur.visible === false) return false;
+        cur = cur.parentId ? h.nodes.get(cur.parentId) : undefined;
+      }
+      return true;
+    };
+    const bodies = h.byName(r.rootId, '正文/规则');
+    expect(bodies.filter(visibleOf).map((n) => n.characters)).toEqual(['一', '二', '三']);
+    const pool = bodies.filter((n) => !visibleOf(n));
+    expect(pool).toHaveLength(1);
+    expect(pool[0]!.characters).toBe('备用池正文');
+    expect(r.layout.sections[0]!.clusters[0]!.items.filter((i) => i.t === 'rule')).toHaveLength(3);
   });
 
   it('缺 GUI 变体明确失败，不回退字面文本', async () => {

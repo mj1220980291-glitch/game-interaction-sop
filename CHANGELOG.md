@@ -1,5 +1,20 @@
 # CHANGELOG
 
+
+## 未发布 — 蛋仔单簇 ≥4 条目同步 / 燕云章节溢出（0.5.2）
+
+- 蛋仔「单簇 ≥4 条目」同步失败（`V2_RECONCILE_ITEM_OUT_OF_RANGE`）根因不是 scratch 少渲染一条，而是**渲染把第 n 条写进了隐藏备用池**：
+  - 蛋仔 pack `hiddenPool: reuse` → `resetHiddenPool` 不删池子；母版 `Frame 808` 里 `Group 427319363` 自己是隐藏的，组内 4 条 `正文/规则` 的 `visible` 却是 `true`。
+  - `fillBlockContent` 选槽时只看名字不看有效可见性，第 4 条（蛋仔真机 `246:22562`）落进隐藏组里的正文 → 版面 3 条、打标 3 条；同步按 md 4 条补插 → scratch 渲染同样只得 3 条 → 抛错。
+  - 修法：`bulletTexts` 只取**有效可见**节点（`visibleIds`，按祖先链算），隐藏池保持隐藏、文字原样、不进打标清单。隐藏池不再参与内容分配（理由：单条设为可见无效、组内可能混有非内容节点）——`template-render` spec 的 `reuse` 策略与场景同步改写。
+- 燕云长稿章节内容溢出（「1.3 蹲伏影响」以下被裁）：说明栏是 `sect` 里的 `layoutPositioning = ABSOLUTE` 子级，不参与父级 auto-layout 高度计算。
+  - `normalizeChapterLayout` 收尾新增「自底向上补齐」：容器含 ABSOLUTE 子级时按「所有子级下沿 + paddingBottom」定高（`layoutSizingVertical = FIXED` 后 resize），父级 HUG 链随之撑开。渲染与同步收尾都走这段。
+- 真机（库 `jQf7zj33pzOGsGKO4d73OO`，页 `引擎验收 20261123`）：
+  - 蛋仔 4 条目 `248:65082`：4 条正文全部可见；二次同步 `changes: []` / `conflicts: []`（仅 `底部留白` foreign，历史一致）；改一条只出 `01/1/#4:update`。
+  - 燕云 10 簇长稿 `247:62620`：`sect` 由 1350 → 5706，章节 6539，END 完整可见；二次同步 `changes: []` / `conflicts: []`（仅 `状态说明` foreign），同步后高度不回退。
+- 新增回归用例：`tests/v2/render-parts.spec.ts`「隐藏备用池里的正文不算槽位」（修前实测只剩 2 条可见、修后 3 条且与打标清单一致）。
+- `tsc` 通过；全量串行 **99 文件 / 891 测试**（基线 890）。
+
 ## 未发布 — 职能双写法合并（0.5.1 / skill 2.6.1）
 
 - `merge-dual-role-annotations`：官方 1.14 的两种职能写法语义不同，现支持同一簇并存。

@@ -1,6 +1,93 @@
-# 交接说明（2026-11-03）
+﻿# 交接说明（2026-11-03）
 
-## 新对话从这里开始（2026-11-24：接手「三个包都能完美用」）
+## 新对话从这里开始（2026-11-24：三包缺陷修复，0.5.2）
+
+### 一句话状态
+
+上一轮交接的两个已知缺陷**都已修完并真机验收**。版本 **0.5.2 / skill 2.6.1**，全量 **99 文件 / 891 测试**，`tsc` 通过，工作区本地提交（**未 push**）。三包可用性：**官方 1.14 ✅ / 蛋仔 ✅ / 燕云 ✅**（剩余仅蛋仔模板本身的配色对比度问题，等设计师确认）。
+
+### 仓库状态（接手先看）
+
+```bat
+git status -sb
+git log --oneline -8
+:: 全部为本地提交，origin/main 未更新；push 会一次推 GitHub + 内网 GitLab
+```
+
+- **未经用户确认不要 push**
+- 归档：`openspec/changes/archive/2026-11-23-merge-dual-role-annotations/`
+- 正式 specs：`markdown-v2-contract` / `capability-contract` / `render-reconcile-parts` / `template-render`（本轮改了两处：`hiddenPool` 分配语义、章节高度覆盖 ABSOLUTE 覆盖层）
+
+### 本版（0.5.2）修了什么
+
+**P1 蛋仔「单簇 ≥4 条目」同步失败**（`V2_RECONCILE_ITEM_OUT_OF_RANGE`）
+
+- 根因**不是** scratch 少渲染一条：渲染把第 n 条正文写进了**隐藏备用池**。
+  - 蛋仔 pack `hiddenPool: reuse` → `resetHiddenPool` 不删池子；母版 `Frame 808` 里 `Group 427319363` 自己是隐藏的，组内 4 条 `正文/规则` 的 `visible` 却是 `true`。
+  - `fillBlockContent` 选槽只看名字，第 4 条落进隐藏组 → 版面 3 条、打标 3 条 → 同步按 md 4 条补插 → scratch 同样只得 3 条 → 抛错。
+- 修法：`src/v2/render.ts` 的 `bulletTexts` 只取**有效可见**节点（`visibleIds`，按祖先链算）；隐藏池保持隐藏、文字原样、不进打标清单。隐藏池不再参与内容分配（单条设为可见无效、组内可能混有非内容节点），spec 已同步改写。
+- 顺带解释掉 0.5.0 那轮「正文多宿主」的真身：第二个宿主就是那个隐藏组，组内 4 条本来就不该算槽位。
+
+**P2 燕云长稿章节内容溢出**
+
+- `燕云 / 章节` 的说明栏是 `sect` 里 `layoutPositioning = ABSOLUTE` 的子级（`x=625`、宽 1775），不参与父级 auto-layout 高度计算，簇内容变多后整章被裁。
+- 修法：`src/server/figmaConsoleBackend.ts` 的 `normalizeChapterLayout` 收尾新增「自底向上补齐」——容器含 ABSOLUTE 子级时按「所有子级下沿 + paddingBottom」定高（`layoutSizingVertical = FIXED` 后 resize），父级 HUG 链随之撑开。渲染与同步收尾都走这段，所以同步后不反弹。
+
+### 真机证据（库 `jQf7zj33pzOGsGKO4d73OO`，页 `引擎验收 20261123` / `241:768`）
+
+| 包 | root | 结果 |
+|---|---|---|
+| 蛋仔 4 条目 | `248:65082` | 4 条正文全部可见；二次同步 `changes/conflicts` 空（仅 `底部留白` foreign）；改一条只出 `01/1/#4:update` |
+| 燕云 10 簇长稿 | `247:62620` | `sect` 1350 → 5706、章节 6539、END 完整可见；二次同步 `changes/conflicts` 空（仅 `状态说明` foreign），同步后高度不回退 |
+| 官方 1.14 双写法（上轮） | `243:15075` | 三空 |
+| 蛋仔 6 条目（上轮） | `245:18250` | 同步零变更 |
+| 蛋仔 4 条目（**旧缺陷现场**） | `246:22562` | 保留作对照：第 4 条仍在隐藏组里，可用作复现样本 |
+
+### 待办
+
+#### P3 — 蛋仔模板配色（低优先，待设计师确认）
+
+`V2_W_TEXT_CONTRAST_LOW`：文字 `#000000` 压在背景 `#232429` 上，层名 `#Number`。不是渲染失败，是模板本身配色问题。
+
+#### 其余建议
+
+1. 确认后 push（本地提交，双远端）。
+2. 三包「完美可用」验收清单（全内容稿渲染 / 同稿二次同步三空 / 改一条只出 1 条 update / 长内容不溢出）已在 0.5.2 全过；官方 1.14 的全内容 9 簇稿（`241:929`）如要重跑，记得先切 `default` pack。
+
+### 环境事实（踩过的坑）
+
+- **改完代码必须重启 MCP**：运行中的 worker 不重载 `dist`。重启后返回体里 `engineVersion` 应为 `0.5.2`
+- **跨文件 import 组件会超时**（`Execution timed out after 5000ms`）。渲染/验证要落在**库文件内**（`jQf7zj33pzOGsGKO4d73OO`）
+- 渲染长稿时 MCP 宿主可能超时（60s），但**引擎可能仍在跑**——先在画布上数节点，再决定是否重试
+- `figma_execute` 返回体里带函数会报 `TypeError: not a function`，只返回纯数据
+- `.interaction-sop/template.json` 当前是**燕云 pack**（切换前的备份 `template.燕云-active.bak`；切包前务必先备份）
+
+### 关键代码位置
+
+| 位置 | 作用 |
+|---|---|
+| `src/v2/parser.ts` | md 解析与硬校验（角色行豁免在 `parseClusters`） |
+| `src/v2/capability-contract.ts` | 8 项能力唯一事实来源（改取值必须补表，否则 `tsc` 报错） |
+| `src/v2/render.ts` | `fillCluster` / `fillBlockContent`（正文槽位与隐藏池判定就在 `fillBlockContent` 开头） |
+| `src/v2/render/parts/index.ts` | 多部件渲染主流程（章节/簇/职能载体/几何归一） |
+| `src/v2/render/parts/stamp-parts.ts` | 打标（`clusterItems` 决定哪些节点算条目、`visibleIds` 算有效可见性） |
+| `src/v2/render/parts/geometry.ts` | `fitChapterHeight` / `stretchLeftColumn`（非自动布局章节的老路径） |
+| `src/server/figmaConsoleBackend.ts` | Figma 桥后端（`readStampedTree` 下降规则、`normalizeChapterLayout` 含本轮 ABSOLUTE 补齐） |
+| `src/v2/reconcile/snapshot.ts` / `plan.ts` | 快照与对账计划（`text()` 的 W/M/F 三值判定） |
+| `assets/packs/*.json` | 三份模板包（default / 蛋仔派对 / 燕云接入验收20261113） |
+| `docs/templates/燕云声明化.md` | 燕云资产与限制 |
+| `packages/skill/references/template-1-14.md` | 官方 1.14 节点映射 + 两种职能写法对照 |
+
+### 不要做的事
+
+- ❌ 不要 `git push`（未经用户确认）；不要 `--force`
+- ❌ 不要改 remote（`origin` 配了两条 pushurl：GitHub + 内网 GitLab）
+- ❌ 不要提交 `node_modules/` / `dist/` / `coverage/`
+- ❌ 不要提交 `.interaction-sop/`（已 gitignore）
+- ❌ 不要在项目目录外执行 git
+- ❌ 不要手写组件 key（库重新发布会换 key，用 `figma_compile_template` 重取）
+
+## 新对话从这里开始（2026-11-24：接手「三个包都能完美用」，0.5.1）
 
 ### 一句话状态
 
