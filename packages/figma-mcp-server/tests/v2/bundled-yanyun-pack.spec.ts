@@ -41,14 +41,16 @@ describe('燕云声明化基线包', () => {
     ]);
   });
 
-  it('形态：序号实例 / 职位= 角色 / 2680 章节', () => {
+  it('形态：序号实例 / 职位= 角色 / 4600 两栏章节', () => {
     const pack = loadPack();
     const cluster = pack.layout!.blocks.find((b) => b.id === 'cluster')!;
     expect(cluster.badge).toEqual({ mode: 'instance', labelSlot: '序号' });
     expect(cluster.numbering).toBe('per-section');
     expect(cluster.roles?.variantPrefix).toBe('职位=');
     expect(Object.keys(cluster.roles?.variants ?? {}).sort()).toEqual(['GUI', 'VX', '程序']);
-    expect(pack.geometry?.chapterWidth).toBe(2680);
+    // 4600 = 内容 4320（界面 2400 + 间距 145 + 说明栏 1775）+ 左右 140 内边距；
+    // 两栏并列不重叠（2026-11-24 按源稿改正，此前是 2680 宽 + 说明栏 ABSOLUTE 覆盖）。
+    expect(pack.geometry?.chapterWidth).toBe(4600);
     expect(pack.capabilities.clusterGroups).toBe('slot-run');
   });
 
