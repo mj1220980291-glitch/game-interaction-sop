@@ -1,5 +1,9 @@
 ## ADDED Requirements
 
+### Requirement: 章节 `状态说明` 槽位写入
+
+md 给了 `statusNote` 时，渲染 SHALL 在章节子树里找 `CHAPTER_SLOTS.statusNote`（`状态说明`）并写入；md 没给时 SHALL NOT 改写模板占位（D9）；找不到槽位时 SHALL 报软告警 `V2_W_CHAPTER_STATUS_SLOT_MISSING` 并继续渲染。
+
 #### Scenario: 写入章节状态
 
 - **WHEN** `statusNote = '评审中'`，章节子树里有名为 `状态说明` 的 TEXT

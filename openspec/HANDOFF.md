@@ -6,6 +6,14 @@
 
 上一轮交接的两个已知缺陷**都已修完并真机验收**；随后拿一份完整需求稿（2 章 7 簇）真机渲染，又修掉三处版式缺陷（列表行数/小标题、顶部不随内容撑高、无图占位文案压字），并落地**章级多图**。版本 **0.5.4 / skill 2.6.1**，全量 **100 文件 / 895 测试**，`tsc` 通过，本地提交（**未 push**）。三包可用性：**官方 1.14 ✅ / 蛋仔 ✅ / 燕云 ✅**（燕云支持一章多图竖叠；剩余：蛋仔模板配色对比度待设计师确认、燕云 `状态说明` 占位是 D9 设计行为）。
 
+### 0.5.5 章节级状态说明（change `chapter-status-note` 已归档）
+
+- md：`## NN. 名称` 之后、第一个 `###` 之前写 `状态说明：<文本>`（全角/半角冒号都认）→ `InterfaceSection.statusNote`；写在 `###` 之后不认，多行取第一行并报 `V2_W_CHAPTER_STATUS_DUPLICATED`。
+- 渲染：章节子树找 `状态说明` TEXT 写入（`CHAPTER_SLOTS.statusNote`）；md 没写保持 D9；模板缺槽 + md 有值 → `V2_W_CHAPTER_STATUS_SLOT_MISSING`，渲染继续。
+- **限制**：同步不更新该槽位（不参与打标，按 foreign 保留）——改状态说明要重渲染。
+- 真机（`259:82562`）：01 章显示「评审中」、02 章仍是「状态说明占位」；二次同步 `changes` / `conflicts` 空。
+- 归档：`openspec/changes/archive/2026-11-24-chapter-status-note/`，delta 已合入 `markdown-v2-contract` / `template-render`。
+
 ### 0.5.4 章级多图（change `chapter-multi-image` 已归档）
 
 - `assetMap["NN"]` 支持数组，按序竖叠在章节左列（`界面` 纵向容器，间距 `stackGap`=20，上限 `maxStack`=6）；单值等价长度 1。
