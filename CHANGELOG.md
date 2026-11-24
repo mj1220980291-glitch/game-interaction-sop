@@ -12,6 +12,9 @@
 - 同步侧补齐：`assetMap["NN"]` 给数组时对比画布该章图槽数，不一致记 `needs-new-node`（`章级图 N→M`）并保留画布——同步不重放章级图（会牵动标号锚点基准）。
 - 测试：新增 `tests/v2/render-parts-multi-image.spec.ts`（3 张竖叠 / 单值等价 / 超 maxStack 三例）；全量 **100 文件 / 895 测试**。
 - 文档：`docs/templates/燕云声明化.md`、`packages/skill/references/template-1-14.md` 补 `assetMap["NN"]` 数组写法。
+- 克隆体在落图前 `clearFills`：否则会继承第一张的 IMAGE 填充，落图失败时「看着有图、其实是上一张」。
+- 归档：`openspec/changes/archive/2026-11-24-chapter-multi-image/`，delta 已合入 `template-render` / `render-reconcile-parts` 正式 specs。
+- **已知问题**：同步时若传 `assetMap`，已置图章节会多出 `figure` 冲突（parts 主图 stamp 未记 `asset`）。同步不传 `assetMap` 即可；补 `asset` 记进后续。
 
 ## 未发布 — 燕云全内容稿版式（0.5.3）
 

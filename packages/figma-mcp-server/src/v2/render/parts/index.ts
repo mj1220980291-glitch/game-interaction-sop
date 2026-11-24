@@ -924,6 +924,9 @@ async function stackChapterImages(
     if (doomed.length > 0) await backend.deleteNodes(doomed);
     const slot = nodes.find((n) => n.name === board.name);
     if (!slot) continue;
+    // 克隆体继承的是原型当前的 IMAGE 填充（第一张的图）：先清掉再落本张，
+    // 落图失败时留下的就是一块干净占位，不会「看起来有图、其实是上一张」。
+    if (backend.clearFills) await backend.clearFills([slot.id]);
     try {
       if (await applyAsset(backend, slot, assets[i]!)) placed += 1;
     } catch (e) {
