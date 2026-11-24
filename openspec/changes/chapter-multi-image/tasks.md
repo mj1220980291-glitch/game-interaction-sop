@@ -34,8 +34,8 @@
 
 ## 6. 真机验收
 
-- [ ] 6.1 燕云 pack，`assetMap["01"]` 传 3 张 `figma_node`（库内三个截图节点）→ 渲染后左列 3 张竖叠、间距 20、标号位置与单图时一致
-- [ ] 6.2 二次同步 `changes/conflicts` 空
+- [x] 6.1 燕云 pack，`assetMap["01"]` 传 3 张 `figma_node`（库内三个截图节点）→ 渲染后左列 3 张竖叠、间距 20、标号位置与单图时一致
+- [x] 6.2 二次同步 `changes/conflicts` 空
 - [ ] 6.3 改 assetMap 为 2 张再同步 → 记 `needs-new-node`，不静默改动画布
 
 ## 7. 文档
