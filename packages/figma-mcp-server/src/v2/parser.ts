@@ -520,6 +520,25 @@ function parseSections(
     const stop = nxt ? nxt.idx : lines.length;
     const scope = lines.slice(start + 1, stop);
 
+    // 章节标题下的 `状态说明：<文本>`：只认第一个 `###` 之前的那一段，簇里的同形行不认。
+    let statusNote: string | undefined;
+    for (const raw of scope) {
+      if (/^###\s/.test(raw)) break;
+      const m = raw.match(/^状态说明[：:]\s*(.+)$/);
+      if (!m) continue;
+      const value = (m[1] ?? '').trim();
+      if (!value) continue;
+      if (statusNote === undefined) statusNote = value;
+      else {
+        warnings.push({
+          code: SOFT_WARNING_CODES.W_CHAPTER_STATUS_DUPLICATED,
+          message: `\`## ${cur.numStr}. ${cur.name}\` 写了多行「状态说明」，取第一行「${statusNote}」`,
+          line: start + 1
+        });
+        break;
+      }
+    }
+
     const clusters = parseClusters(scope, start + 1, errors, warnings, opts);
     if (clusters.length === 0) {
       errors.push({
@@ -535,7 +554,8 @@ function parseSections(
       indexNum: parseInt(cur.numStr, 10),
       name: cur.name,
       clusters,
-      isGlobalSpec: isGlobalSpecName(cur.name)
+      isGlobalSpec: isGlobalSpecName(cur.name),
+      ...(statusNote ? { statusNote } : {})
     });
   }
 

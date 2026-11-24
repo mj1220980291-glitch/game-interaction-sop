@@ -990,6 +990,19 @@ async function fillChapter(
     await backend.setTextContent(titleNode.id, stripIndexPrefix(section.name));
   }
 
+  // 章节标题下的 `状态说明：…`：模板有同名槽位就写，没写 md 就把模板占位留着（D9）。
+  if (section.statusNote) {
+    const { nodes: sectionNodes } = await backend.scanSubtree(chapter.id, 20000);
+    const note = sectionNodes.find((n) => n.type === 'TEXT' && n.name === CHAPTER_SLOTS.statusNote);
+    if (note) await backend.setTextContent(note.id, section.statusNote);
+    else {
+      ctx.warnings.push({
+        code: SOFT_WARNING_CODES.W_CHAPTER_STATUS_SLOT_MISSING,
+        message: `第 ${section.index} 章写了「状态说明：${section.statusNote}」，但模板章节里没有「${CHAPTER_SLOTS.statusNote}」槽位，未写入`
+      });
+    }
+  }
+
   const mainImage = chapterPlan.mainImage?.name ? named[chapterPlan.mainImage.name] : undefined;
   const mainImageName = chapterPlan.mainImage?.name ?? '主图槽';
   const mainImageHint = chapterPlan.mainImageHint?.name

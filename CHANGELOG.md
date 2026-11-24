@@ -1,6 +1,14 @@
 # CHANGELOG
 
 
+## 未发布 — 章节级状态说明（0.5.5 / chapter-status-note）
+
+- md 新增章节级可选行：`## NN. 名称` 之后、第一个 `###` 之前写 `状态说明：<文本>`（全角/半角冒号都认）。解析进 `InterfaceSection.statusNote`；写在 `###` 之后不认；多行取第一行并报 `V2_W_CHAPTER_STATUS_DUPLICATED`。
+- 渲染：章节子树里找 `状态说明` 槽位（`CHAPTER_SLOTS.statusNote`）写入；md 没写保持 D9（模板占位不动）；模板缺该槽位 + md 有值 → `V2_W_CHAPTER_STATUS_SLOT_MISSING`，渲染继续。
+- 同步不更新该槽位（不参与打标，按 foreign 保留）——改状态说明需重渲染，已写进限制。
+- 测试：新增 `tests/v2/parser-chapter-status.spec.ts`（5 例）、`tests/v2/render-chapter-status.spec.ts`（3 例）。
+- 文档：`docs/templates/燕云声明化.md`、`packages/skill/references/template-1-14.md` 补写法与限制。
+
 ## 未发布 — 章级多图（0.5.4 / chapter-multi-image）
 
 - `assetMap["NN"]` 支持 `AssetSpec | AssetSpec[]`：数组按序竖叠在章节左列；单值等价长度 1（旧写法零改动）。入口 `toAssetList()` 归一，配图/同步侧取首元素。

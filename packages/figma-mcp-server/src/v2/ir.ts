@@ -108,6 +108,11 @@ export interface InterfaceSection {
    * renderer 在此类章节上跳过"主图贴图"与"气泡布点"两步，只渲染右栏说明块。
    */
   isGlobalSpec: boolean;
+  /**
+   * 章节标题下的 `状态说明：<文本>`（可选）。写在 `## NN. 名称` 之后、第一个
+   * `###` 之前；渲染时写进模板的 `状态说明` 槽位，没写就不动模板占位（D9）。
+   */
+  statusNote?: string;
 }
 
 /**
@@ -278,6 +283,10 @@ export const SOFT_WARNING_CODES = {
    * 没有竖向容器（旧模板）时只落第一张。不静默丢图。
    */
   W_CHAPTER_IMAGE_CLIPPED: 'V2_W_CHAPTER_IMAGE_CLIPPED',
+  /** render — md 写了 `状态说明：…`，但模板章节里没有同名槽位。 */
+  W_CHAPTER_STATUS_SLOT_MISSING: 'V2_W_CHAPTER_STATUS_SLOT_MISSING',
+  /** parse — 同一章写了多行 `状态说明：…`，取第一行。 */
+  W_CHAPTER_STATUS_DUPLICATED: 'V2_W_CHAPTER_STATUS_DUPLICATED',
   /**
    * render — 配图槽的几何归一后仍不满足不变式（子节点越框 / 文案被压扁）。
    * 克隆出来的槽以前从不归尺寸：第 2 张起整组塌掉也是零告警。

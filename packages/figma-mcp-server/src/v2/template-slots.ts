@@ -42,7 +42,11 @@ export const CHAPTER_SLOTS = {
   mainImage: SECTION_CHILD_NAMES.mainImagePlaceholder,
   mainImageHint: SECTION_CHILD_NAMES.mainImagePlaceholderHint,
   badgeContainer: SECTION_CHILD_NAMES.bubbleOverlayFrame,
-  badgeMaster: '标号/母版',
+    badgeMaster: '标号/母版',
+
+  /** 章节标题下的状态行（`状态说明：…` 写这里；模板没有就跳过并告警）。 */
+  statusNote: '状态说明',
+
   clusterHost: SECTION_CHILD_NAMES.rightColumnContainer
 } as const;
 

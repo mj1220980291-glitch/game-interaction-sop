@@ -65,6 +65,7 @@ describe('统一槽位命名', () => {
       mainImageHint: '主图占位文案',
       badgeContainer: '气泡',
       badgeMaster: '标号/母版',
+      statusNote: '状态说明',
       clusterHost: 'Text'
     });
     expect(CLUSTER_SLOTS.bullet).toBe('正文/规则');
