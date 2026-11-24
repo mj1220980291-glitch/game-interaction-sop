@@ -577,8 +577,77 @@ UI：李四
     expect(h.byName(r.rootId, '修订内容').map((n) => n.characters).sort()).toEqual(['初稿', '补图']);
 
     expect(h.byName(r.rootId, '说明文本')[0]?.characters).toBe('让玩家快速理解战斗节奏。');
-    expect(h.byName(r.rootId, '小标题')[0]?.characters).toBe('旧标题');
+    // 「小标题 + 说明」两段的行模板：小标题也要写，否则整列都是模板占位。
+    expect(h.byName(r.rootId, '小标题')[0]?.characters).toBe('玩法目标');
     expect(h.byName(r.rootId, '概述行')[0]?.parentId).toBe(h.byName(r.rootId, '概述块')[0]?.id);
+  });
+
+  it('列表块：同名兄弟行先用现成的、多的删掉，小标题也写', async () => {
+    // 燕云真机（250:69790）：模板 3 行「Frame 2265」，md 4 段 → 只填第一行、其余克隆，
+    // 中间两行的「说明文本…」占位留在版面上。
+    const parsed = parseV2(`${MD}
+## 需求概述
+
+### 玩法目标
+
+让玩家快速理解战斗节奏。
+`);
+    expect(parsed.ok).toBe(true);
+    const pack = makePack();
+    const h = partsBackend({ id: 'p', name: 'P', type: 'PAGE' });
+    const row = (id: string, name: string): PNodeSpec => ({
+      id,
+      name,
+      type: 'FRAME',
+      width: 1200,
+      height: 60,
+      children: [
+        // 行内 TEXT 的图层名就是占位文案本身，且三个行长度不同（真机 `Frame 2265/2266/2267`）：
+        // 认行只能按结构，不能按名字。
+        { id: `${id}-h`, name: '小标题', type: 'TEXT', characters: '旧标题', width: 300, height: 40 },
+        {
+          id: `${id}-b`,
+          name: `说明文本${'说'.repeat(name.length)}`,
+          type: 'TEXT',
+          characters: '旧正文',
+          width: 900,
+          height: 40
+        }
+      ]
+    });
+    h.registerComponent('k-top', {
+      ...topSpec(),
+      children: [
+        ...topSpec().children!,
+        {
+          id: 't-note-wrap',
+          name: '概述块',
+          type: 'FRAME',
+          width: 1200,
+          height: 180,
+          children: [row('t-n1', '行1'), row('t-n2', '行2'), row('t-n3', '行3')]
+        }
+      ]
+    });
+    h.registerComponent('k-chapter', chapterSpec());
+    h.registerComponent('k-cluster', clusterSpec());
+
+    const layout = explicitLayout();
+    layout.blocks.push({
+      id: 'top-overview-notes',
+      part: 'top',
+      repeat: 'none',
+      list: { template: '行1', source: 'overview' }
+    });
+
+    const r = await renderFromParts({ ir: parsed.ir!, pack, layout, backend: h.backend });
+
+    const rows = ['行1', '行2', '行3'].flatMap((n) => h.byName(r.rootId, n));
+    expect(rows).toHaveLength(1);
+    expect(h.childrenOf(rows[0]!.id).map((n) => n.characters)).toEqual([
+      '玩法目标',
+      '让玩家快速理解战斗节奏。'
+    ]);
   });
 
   it('badge.mode=instance：每个簇的序号实例按簇序写数字', async () => {

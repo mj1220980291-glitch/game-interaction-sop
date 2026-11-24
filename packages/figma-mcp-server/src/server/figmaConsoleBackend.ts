@@ -2337,6 +2337,30 @@ export function buildFigmaConsoleBackend(client: Client, fileKey?: string): Figm
       };
     },
 
+    async growToFitChildren({ nodeId }) {
+      const r = await run(`
+        const n = await figma.getNodeByIdAsync(${JSON.stringify(nodeId)});
+        if (!n) return { ok: false, reason: 'node not found' };
+        if (!('children' in n)) return { ok: false, reason: 'no children' };
+        // 自动布局要连 paddingBottom 一起算；普通 Frame（燕云顶部就是 NONE）只按子级下沿。
+        const auto = 'layoutMode' in n && n.layoutMode && n.layoutMode !== 'NONE';
+        let needed = 0;
+        for (const c of n.children) needed = Math.max(needed, c.y + c.height);
+        needed = Math.ceil(needed + (auto ? (n.paddingBottom ?? 0) : 0));
+        const before = n.height;
+        if (needed <= before + 1) return { ok: true, from: before, to: before };
+        if (auto) { try { n.layoutSizingVertical = 'FIXED'; } catch (e) {} }
+        n.resize(n.width, needed);
+        return { ok: true, from: before, to: needed };
+      `, 20000) as Record<string, unknown>;
+      return {
+        ok: r['ok'] === true,
+        ...(typeof r['reason'] === 'string' ? { reason: r['reason'] } : {}),
+        ...(typeof r['from'] === 'number' ? { from: r['from'] } : {}),
+        ...(typeof r['to'] === 'number' ? { to: r['to'] } : {})
+      };
+    },
+
     async commitUndoCheckpoint(_label) {
       await run(`figma.commitUndo(); return null;`);
     },

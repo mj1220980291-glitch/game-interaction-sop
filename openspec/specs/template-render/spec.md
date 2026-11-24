@@ -178,6 +178,40 @@ TBD - created by archiving change engine-multi-part-template-render. Update Purp
 - **WHEN** `hiddenPool = ignore`
 - **THEN** 渲染 SHALL 删除隐藏备用槽，且产物中不存在隐藏的残留内容行
 
+### Requirement: 列表块行数与行槽位
+
+列表块（`list`）SHALL 以「与行模板同父级、子级类型序列相同」的兄弟节点为行槽位——模板行常是 `Frame 2265 / 2266 / 2267`，且行内 TEXT 的图层名就是占位文案本身（各行长度不同），SHALL NOT 按名字或子级名认行。行模板没有子级时退回按名字认。
+
+产物行数 SHALL 等于数据行数：先用现成行，不够克隆，多余删除。行模板是「小标题 + 说明」两段时，数据带标题则 SHALL 写第一段 TEXT，正文写最后一段。
+
+#### Scenario: 模板 3 行、数据 4 段
+
+- **WHEN** 行模板是同父级的三行 `Frame 2265/2266/2267`，md 给了 4 段需求概述
+- **THEN** 产物 SHALL 恰好 4 行，标题与正文都写入，SHALL NOT 残留模板的「说明文本…」占位
+
+#### Scenario: 模板 3 行、数据 2 段
+
+- **WHEN** 同上模板，md 只给 2 段
+- **THEN** 产物 SHALL 恰好 2 行，多出的模板行 SHALL 删除
+
+### Requirement: 顶部块超出模板高度时撑高
+
+顶部部件是固定高的模板块（可能是 `layoutMode: NONE` 的普通 Frame）。写完顶部所有块后，引擎 SHALL 把顶部按「子级下沿（自动布局再加 `paddingBottom`）」撑高，多出的行才不会被后面的章节压住。只在子级超出时放大，SHALL NOT 缩小。
+
+#### Scenario: 需求概述写了 4 段、模板只容得下 3 段
+
+- **WHEN** 顶部模板高 4327，块内子级下沿到 4817
+- **THEN** 顶部 SHALL 撑到 ≥ 4817，首个章节 SHALL 排在其下方，正文 SHALL NOT 被章节盖住
+
+### Requirement: 无图占位文案避让绝对定位说明栏
+
+舞台被绝对定位的说明栏部分覆盖时（燕云：舞台 2400 宽、说明栏从 `x=625` 起覆盖），无图占位文案 SHALL 被收进「舞台未被覆盖的可见带」内水平居中，SHALL NOT 落在覆盖区压住簇正文；占位板本身 SHALL NOT 移动。
+
+#### Scenario: 说明栏压在舞台上
+
+- **WHEN** 舞台 2400 宽、说明栏从 625 起，占位文案宽 920 居中
+- **THEN** 文案 SHALL 收进 0–625 的可见带（宽度按带内可用宽），竖向在舞台居中
+
 ### Requirement: 标号摆位
 
 `badgeSlot = container` 时，渲染 SHALL 为每个簇在 `气泡` 内生成一个标号：克隆标号母版 → 写入编号 → 摆位 → 强制可见。

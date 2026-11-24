@@ -475,8 +475,47 @@ async function normalizeFigureGeometry(
   return { ok, unhealthy };
 }
 
-/** 章节根与栏目接回 HUG：横向章节不该把矮的一栏拉成整章高。 */
-async function normalizeChapterHeights(
+/**
+ * 舞台被绝对定位的说明栏盖住一部分时，把无图占位文案挪进没被盖住的那条带里。
+ *
+ * 燕云模板：舞台 2400 宽、说明栏从 x=625 盖上来，占位文案在舞台居中（x≈740）正好
+ * 落在被盖住的区域，画出来像压在簇正文上。只动文案，不动占位板。
+ */
+async function fitHintIntoVisibleBand(
+  backend: FigmaBackend,
+  stageId: string,
+  hintId: string,
+  columnId: string
+): Promise<void> {
+  if (typeof backend.resizeNode !== 'function' || typeof backend.moveNode !== 'function') return;
+  const [stage, column, hint] = await backend.getNodesInfo([stageId, columnId, hintId]);
+  const sb = stage?.absoluteBoundingBox;
+  const cb = column?.absoluteBoundingBox;
+  const hb = hint?.absoluteBoundingBox;
+  if (!sb || !cb || !hb) return;
+  const stageRight = sb.x + sb.width;
+  const band = Math.min(stageRight, cb.x) - sb.x;
+  // 说明栏没压到舞台，或本来就只剩一条无效带宽：保持模板原样。
+  if (cb.x <= sb.x || cb.x >= stageRight || band <= 0) return;
+  if (hb.x + hb.width <= sb.x + band) return;
+  const width = Math.round(Math.max(band - 48, 120));
+  await backend.resizeNode(hintId, width, hb.height);
+  const after = await backend.getNodeInfo(hintId);
+  const ab = after.absoluteBoundingBox;
+  if (!ab) return;
+  const parentBox = after.parentId
+    ? (await backend.getNodeInfo(after.parentId)).absoluteBoundingBox
+    : undefined;
+  const absX = sb.x + (band - ab.width) / 2;
+  const absY = sb.y + (sb.height - ab.height) / 2;
+  await backend.moveNode(
+    hintId,
+    Math.round(absX - (parentBox?.x ?? 0)),
+    Math.round(absY - (parentBox?.y ?? 0))
+  );
+}
+
+/** 章节根与栏目接回 HUG：横向章节不该把矮的一栏拉成整章高。 */async function normalizeChapterHeights(
   backend: FigmaBackend,
   chapters: NodeInfo[]
 ): Promise<number> {
@@ -668,6 +707,16 @@ async function fillTop(
   }
 
   await fillExtraTopBlocks(backend, top, ir, plan, warnings);
+
+  // 块里写进比模板更多的行时顶部会溢出（模板高固定），后面的章节照旧按旧高度摆，
+  // 正文被压住（真机 253:77114：「验收标准」被章节盖掉）。写完全部块再撑一次顶部。
+  if (backend.growToFitChildren) {
+    try {
+      await backend.growToFitChildren({ nodeId: top.id });
+    } catch {
+      /* 撑不开只影响是否压字，不阻断整篇 */
+    }
+  }
 }
 
 /**
@@ -701,7 +750,7 @@ async function fillExtraTopBlocks(
     if (block.list) {
       const rows =
         block.list.source === 'overview'
-          ? ir.overviewNotes.map((n) => n.body || n.title)
+          ? ir.overviewNotes.map((n) => ({ title: n.title, body: n.body || n.title }))
           : [];
       await fillListRows(backend, top.id, block.id, block.list, rows, warnings);
     }
@@ -913,6 +962,13 @@ async function fillChapter(
       message: `第 ${section.index} 章「${section.name}」找不到主图槽「${mainImageName}」，主图资产未落图`,
       context: section.name
     });
+  }
+
+  // 说明栏是绝对定位压在舞台上的模板（燕云：舞台 2400 宽，说明栏从 x=625 盖上来）时，
+  // 占位文案在舞台里居中就会正好落在被盖住的区域，看起来像压在簇正文上。
+  // 只把文案挤进「舞台没被盖住的那条」，占位板本身不动。
+  if (mainImage && mainImageHint && !image) {
+    await fitHintIntoVisibleBand(backend, mainImage.id, mainImageHint.id, host.id);
   }
 
   const clusters: PartsClusterLayout[] = [];

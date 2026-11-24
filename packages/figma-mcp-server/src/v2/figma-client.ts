@@ -788,6 +788,15 @@ export interface FigmaBackend {
     stretched: Array<Record<string, unknown>>;
   }>;
 
+  /**
+   * 把容器纵向尺寸撑到「所有子级下沿」（自动布局再加 `paddingBottom`）。
+   *
+   * 顶部部件是固定高的模板块（燕云顶部是 `layoutMode: NONE` 的普通 Frame）：块里写进
+   * 比模板更多的行（例如需求概述 3 行模板写了 4 段）时内容会溢出，后面的章节照旧按
+   * 旧高度摆放，正文就被压住（真机 253:77114）。只在子级超出时放大，不缩。
+   */
+  growToFitChildren?(p: { nodeId: string }): Promise<{ ok: boolean; reason?: string; from?: number; to?: number }>;
+
   /** Wrap a risky batch in an undo entry. */
   commitUndoCheckpoint(label: string): Promise<void>;
 
