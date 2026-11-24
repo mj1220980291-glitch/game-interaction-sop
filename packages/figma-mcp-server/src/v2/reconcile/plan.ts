@@ -10,7 +10,7 @@
 
 import type { DocIR, InterfaceSection, SemanticCluster, SoftWarning } from '../ir.js';
 import { SOFT_WARNING_CODES } from '../ir.js';
-import type { AssetSpec } from '../render.js';
+import { toAssetList, type AssetMap, type AssetSpec } from '../render.js';
 import { alignSequences, type Step } from './align.js';
 import { figureSlotShape } from './structure.js';
 import { expectedItems, type ExpectedItem } from './layout.js';
@@ -125,7 +125,7 @@ export type PlanResult =
 
 export interface PlanOptions {
   scope?: string;
-  assetMap?: Record<string, AssetSpec>;
+  assetMap?: AssetMap;
   /** 模板把职能拼在正文句尾（`roleAnnotation: inline-suffix`）。 */
   inlineRoles?: boolean;
   /**
@@ -183,7 +183,7 @@ class Planner {
   constructor(
     private snap: DocSnapshot,
     private ir: DocIR,
-    private assetMap: Record<string, AssetSpec> | undefined,
+    private assetMap: AssetMap | undefined,
     private inlineRoles = false,
     /**
      * 本轮能不能新建节点。
@@ -567,7 +567,7 @@ class Planner {
     }
 
     // Main image.
-    const asset = this.assetMap?.[sec.index];
+    const asset = toAssetList(this.assetMap?.[sec.index])[0];
     if (!sec.isGlobalSpec && asset && asset.type !== 'skip') {
       const path = `${sec.index}/#main`;
       if (!old.main) {
@@ -885,7 +885,7 @@ class Planner {
       this.keep({ path, kind: 'hand-edit', nodeId: hint.id });
     }
 
-    const asset = this.assetMap?.[assetKey];
+    const asset = toAssetList(this.assetMap?.[assetKey])[0];
     const stamp = it.stamp!;
     if (asset?.type === 'figma_node' && !sameAsset(asset, stamp.asset)) {
       const F = tree.subtreeHash(group.id);

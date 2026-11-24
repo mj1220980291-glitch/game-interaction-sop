@@ -18,6 +18,7 @@ import type { DocIR, InterfaceSection, SemanticCluster, SoftWarning } from '../.
 import { SOFT_WARNING_CODES } from '../../ir.js';
 import type { TemplatePack } from '../../template/schema.js';
 import {
+  CHAPTER_SLOTS,
   CLUSTER_SLOTS,
   OVERVIEW_TEXT_SLOTS,
   TOP_SLOTS,
@@ -31,6 +32,8 @@ import {
   indexCloneByName,
   makeFigureState,
   makeImageSeed,
+  toAssetList,
+  type AssetMap,
   type AssetSpec,
   type BubbleRecord,
   type FigureSlotRecord,
@@ -72,7 +75,7 @@ export const PARTS_RENDER_CODES = {
 export interface PartsRenderInput {
   ir: DocIR;
   pack: TemplatePack;
-  assetMap?: Record<string, AssetSpec>;
+  assetMap?: AssetMap;
   /** 标号锚点：`"NN/C"` → 主图归一化坐标。缺省按模板网格摆。 */
   badgeAnchors?: BadgeAnchorMap;
   /** 入口解析好的角色运行时。缺省 = 本次不需要 `@职能` 组件。 */
@@ -351,7 +354,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
     if (!section || !chapter) continue;
     const placed = await stage(`fill.chapter${i + 1}`, () =>
       fillChapter(backend, chapter, section, {
-        ...(input.assetMap?.[section.index] ? { asset: input.assetMap[section.index]! } : {}),
+        assets: toAssetList(input.assetMap?.[section.index]),
         caps,
         plan: { chapter: plan.chapter, cluster: plan.cluster },
         clustersBefore,
@@ -805,7 +808,8 @@ async function fillBlockText(
 // --- chapter -------------------------------------------------------------
 
 interface FillChapterCtx {
-  asset?: AssetSpec;
+  /** 章级主图（0..N 张，已按 `maxStack` 截断前不裁剪，由 fillChapter 决定）。 */
+  assets: AssetSpec[];
   caps: TemplatePack['capabilities'];
   /** 该章用到的声明：章节槽位 + 簇槽位 / 形态。 */
   plan: { chapter: ChapterPlan; cluster: ClusterPlan };
@@ -875,6 +879,59 @@ function mixHex(base: { r: number; g: number; b: number }, toward: 0 | 255, t: n
   return `#${ch(base.r)}${ch(base.g)}${ch(base.b)}`.toUpperCase();
 }
 
+/**
+ * 章级多图：把「单张界面」原型（主图槽的父级，例如燕云的 `舞台`）克隆 N 份挂进左列容器。
+ *
+ * 克隆体里要清掉标号容器与占位文案——标号只属于第一张，文案同理；否则每张图各带
+ * 一个标号容器，同步与视觉都会乱。模板没有竖向容器（旧模板）时退回「只落第一张」
+ * 并报 `W_CHAPTER_IMAGE_CLIPPED`，不静默丢图。
+ */
+async function stackChapterImages(
+  backend: FigmaBackend,
+  board: NodeInfo,
+  assets: AssetSpec[],
+  ctx: FillChapterCtx,
+  sectionIndex: string
+): Promise<number> {
+  if (typeof backend.batchCloneNodes !== 'function') return 0;
+  const prototype = board.parentId ? await backend.getNodeInfo(board.parentId) : undefined;
+  const column = prototype?.parentId ? await backend.getNodeInfo(prototype.parentId) : undefined;
+  if (!prototype || !column || column.layoutMode !== 'VERTICAL') {
+    ctx.warnings.push({
+      code: SOFT_WARNING_CODES.W_CHAPTER_IMAGE_CLIPPED,
+      message: `第 ${sectionIndex} 章：主图槽外面没有竖向容器（旧模板），只落第 1 张，其余 ${assets.length} 张未写入`
+    });
+    return 0;
+  }
+  const clones = await backend.batchCloneNodes({
+    sourceId: prototype.id,
+    parentId: column.id,
+    count: assets.length
+  });
+  const badgeName = CHAPTER_SLOTS.badgeContainer;
+  const hintName = ctx.plan.chapter.mainImageHint?.name ?? CHAPTER_SLOTS.mainImageHint;
+  let placed = 0;
+  for (let i = 0; i < clones.length; i += 1) {
+    const clone = clones[i]!;
+    const { nodes } = await backend.scanSubtree(clone.id, 5000);
+    const doomed = nodes
+      .filter((n) => n.id !== clone.id && (n.name === badgeName || n.name === hintName))
+      .map((n) => n.id);
+    if (doomed.length > 0) await backend.deleteNodes(doomed);
+    const slot = nodes.find((n) => n.name === board.name);
+    if (!slot) continue;
+    try {
+      if (await applyAsset(backend, slot, assets[i]!)) placed += 1;
+    } catch (e) {
+      ctx.warnings.push({
+        code: SOFT_WARNING_CODES.W_MAIN_SLOT_MISSING,
+        message: `第 ${sectionIndex} 章第 ${i + 2} 张主图未落图：${(e as Error).message}`
+      });
+    }
+  }
+  return placed;
+}
+
 async function fillChapter(
   backend: FigmaBackend,
   chapter: NodeInfo,
@@ -930,12 +987,25 @@ async function fillChapter(
     ? named[chapterPlan.mainImageHint.name]
     : undefined;
   let image = false;
+  const wanted = ctx.assets.filter((a) => a.type !== 'skip');
+  const maxStack = ctx.geometry?.mainImage?.maxStack ?? 6;
+  const stack = wanted.slice(0, maxStack);
+  if (wanted.length > stack.length) {
+    ctx.warnings.push({
+      code: SOFT_WARNING_CODES.W_CHAPTER_IMAGE_CLIPPED,
+      message: `第 ${section.index} 章「${section.name}」给了 ${wanted.length} 张主图，超过上限 ${maxStack}，只落前 ${maxStack} 张`
+    });
+  }
   if (mainImage) {
-    if (ctx.asset && ctx.asset.type !== 'skip') {
-      image = await applyAsset(backend, mainImage, ctx.asset);
+    if (stack.length > 0) {
+      image = await applyAsset(backend, mainImage, stack[0]!);
       // 模板的 `主图占位` 是虚线框：只换 fill 会留一圈虚线压在截图上。
       if (backend.clearStrokes) await backend.clearStrokes([mainImage.id]);
       if (mainImageHint) await backend.deleteNodes([mainImageHint.id]);
+      if (stack.length > 1) {
+        const extra = await stackChapterImages(backend, mainImage, stack.slice(1), ctx, section.index);
+        if (extra > 0) image = true;
+      }
     } else {
       if (backend.clearFills) await backend.clearFills([mainImage.id]);
       // 原稿截图清掉之后不能留个空洞：一层中性色 + 虚线，一眼看出这是占位。
@@ -954,7 +1024,7 @@ async function fillChapter(
         if (mainImageHint && hintFill) await backend.setNodePaint({ nodeId: mainImageHint.id, fill: hintFill });
       }
     }
-  } else if (ctx.asset && ctx.asset.type !== 'skip') {
+  } else if (stack.length > 0) {
     // 槽位名对不上时，资产根本落不到画布；只靠打标阶段的「缺槽位」告警
     // 会让人以为图画上去了（真机反馈 #2 的 imagesPlaced:0 就是这么来的）。
     ctx.warnings.push({

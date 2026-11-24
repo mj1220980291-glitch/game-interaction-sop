@@ -51,6 +51,9 @@ describe('燕云声明化基线包', () => {
     // 4600 = 内容 4320（界面 2400 + 间距 145 + 说明栏 1775）+ 左右 140 内边距；
     // 两栏并列不重叠（2026-11-24 按源稿改正，此前是 2680 宽 + 说明栏 ABSOLUTE 覆盖）。
     expect(pack.geometry?.chapterWidth).toBe(4600);
+    // 章级多图：竖叠间距与上限（schema_version 2 的 mainImage 扩展）
+    expect(pack.geometry?.mainImage?.stackGap).toBe(20);
+    expect(pack.geometry?.mainImage?.maxStack).toBe(6);
     expect(pack.capabilities.clusterGroups).toBe('slot-run');
   });
 

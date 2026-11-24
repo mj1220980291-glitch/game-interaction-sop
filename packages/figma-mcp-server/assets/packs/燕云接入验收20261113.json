@@ -37,10 +37,7 @@
   "geometry": {
     "docBackground": "#e0e0e0",
     "chapterWidth": 4600,
-    "mainImage": {
-      "width": 2400,
-      "height": 1350
-    },
+        "mainImage": { "width": 2400, "height": 1350, "stackGap": 20, "maxStack": 6 },
     "placeholder": {
       "fill": "#F5F5F5",
       "stroke": "#BFBFBF"

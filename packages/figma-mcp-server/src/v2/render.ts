@@ -1,4 +1,4 @@
-﻿/**
+/**
  * v2 renderer — orchestrates: parse v2 markdown → fill Figma template 1:14.
  *
  * Single entry: `renderV2MarkdownToFigma({ markdown, assetMap, target, backend })`.
@@ -192,8 +192,19 @@ export type AssetSpec =
    */
   | { type: 'figma_instance'; fileKey: string; nodeId: string };
 
-/** 一个标号的落地记录：第几章第几簇、画布上的节点 id。 */
-export interface BubbleRecord {
+/** 章级主图可以是单张，也可以是竖叠的多张（写进章节左列）。 */
+export type AssetSpecList = AssetSpec | AssetSpec[];
+
+/** `assetMap`：键 `"NN"`（章级）或 `"NN/C/K"`（簇级配图）。 */
+export type AssetMap = Record<string, AssetSpecList>;
+
+/** 单值 → 数组，顺手滤掉 `undefined`；后续内部一律面对数组。 */
+export function toAssetList(spec: AssetSpecList | undefined): AssetSpec[] {
+  if (!spec) return [];
+  return Array.isArray(spec) ? spec.filter((s): s is AssetSpec => Boolean(s)) : [spec];
+}
+
+/** 一个标号的落地记录：第几章第几簇、画布上的节点 id。 */export interface BubbleRecord {
   /** 章节序号，`"01"` / `"02"` … */
   section: string;
   /** 章内簇序号（1 起），与标号上的数字一致。 */
@@ -248,13 +259,16 @@ export interface RenderInput {
   markdown: string;
   /**
    * Asset sources. Two key shapes:
-   *   - `"NN"`      → main image of section NN. Missing → "skip".
+   *   - `"NN"`      → main image(s) of section NN. A single `AssetSpec`, or an
+   *                   array to stack several screenshots down the chapter's left
+   *                   column (array of length 1 === single value).
+   *                   Missing → "skip".
    *   - `"NN/C/K"`  → K-th `配图：` (1-based) of cluster C (1-based) in
    *                   section NN. K counts every `配图：` in the cluster in
    *                   document order, continuing across `####` groups.
    *                   Only `figma_node` / `skip` are honoured.
    */
-  assetMap?: Record<string, AssetSpec>;
+  assetMap?: AssetMap;
   /**
    * 标号锚点。键 `"NN/C"`（章/簇，1 起）。两种写法可混用：
    *
@@ -1421,7 +1435,7 @@ export async function renderInner(
       backend,
       sectionNode,
       section,
-      input.assetMap?.[section.index],
+      toAssetList(input.assetMap?.[section.index])[0],
       figures,
       roleBlocks,
       input.badgeAnchors,
@@ -1429,7 +1443,7 @@ export async function renderInner(
     );
     if (sectionBubbles.length > 0) collect?.onBubbles?.(sectionBubbles);
 
-    if (input.assetMap?.[section.index]?.type === 'image') imagesPlaced++;
+    if (toAssetList(input.assetMap?.[section.index])[0]?.type === 'image') imagesPlaced++;
     else placeholdersUsed++;
   }
 
@@ -1901,12 +1915,14 @@ function normalizeFigureTitle(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
 }
 
-export function makeFigureState(assetMap: Record<string, AssetSpec> | undefined): FigureState {
+export function makeFigureState(assetMap: AssetMap | undefined): FigureState {
   const warnings: SoftWarning[] = [];
   const boldMissing = new Set<string>();
+  // 配图键只会有一个资产；章级键可能带数组，这里取第一张即可（章级走别处）。
+  const single = (v: AssetSpecList | undefined): AssetSpec | undefined => toAssetList(v)[0];
   const state: FigureState = {
     lookup: (prefix, ordinal, desc) => {
-      const direct = assetMap?.[`${prefix}/${ordinal}`];
+      const direct = single(assetMap?.[`${prefix}/${ordinal}`]);
       if (direct) return direct;
       if (!desc) return undefined;
       const want = normalizeFigureTitle(desc);
@@ -1916,7 +1932,8 @@ export function makeFigureState(assetMap: Record<string, AssetSpec> | undefined)
         if (!m || m[1] !== prefix) continue;
         // 纯数字键是「第 K 张」，不是描述。
         if (/^\d+$/.test(m[2]!)) continue;
-        if (normalizeFigureTitle(m[2]!) === want) return value;
+        const hit = single(value);
+        if (hit && normalizeFigureTitle(m[2]!) === want) return hit;
       }
       return undefined;
     },
@@ -1969,7 +1986,7 @@ function figureKeyPrefix(sectionIndex: string, clusterIndex: number): string {
  */
 function findUnmatchedAssetKeys(
   ir: DocIR,
-  assetMap: Record<string, AssetSpec> | undefined
+  assetMap: AssetMap | undefined
 ): SoftWarning[] {
   if (!assetMap) return [];
   const out: SoftWarning[] = [];
@@ -3278,7 +3295,7 @@ export function bubbleOffset(index0: number): { x: number; y: number } {
 
 function summarize(
   ir: DocIR,
-  assetMap?: Record<string, AssetSpec>
+  assetMap?: AssetMap
 ): Omit<NonNullable<RenderResult['summary']>, 'figuresPlaced'> {
   let clusters = 0;
   let bubbles = 0;
@@ -3289,7 +3306,7 @@ function summarize(
   let imagesPlaced = 0;
   let placeholdersUsed = 0;
   for (const s of ir.sections) {
-    const a = assetMap?.[s.index];
+    const a = toAssetList(assetMap?.[s.index])[0];
     if (a?.type === 'image' || a?.type === 'figma_node') imagesPlaced++;
     else placeholdersUsed++;
   }

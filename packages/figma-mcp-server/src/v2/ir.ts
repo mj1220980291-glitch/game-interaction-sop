@@ -274,6 +274,11 @@ export const SOFT_WARNING_CODES = {
   /** render — 章节部件里找不到主图槽，该章的主图资产未落图。 */
   W_MAIN_SLOT_MISSING: 'V2_W_MAIN_SLOT_MISSING',
   /**
+   * render — 章级多图被截断：超过 `geometry.mainImage.maxStack`，或模板主图槽外
+   * 没有竖向容器（旧模板）时只落第一张。不静默丢图。
+   */
+  W_CHAPTER_IMAGE_CLIPPED: 'V2_W_CHAPTER_IMAGE_CLIPPED',
+  /**
    * render — 配图槽的几何归一后仍不满足不变式（子节点越框 / 文案被压扁）。
    * 克隆出来的槽以前从不归尺寸：第 2 张起整组塌掉也是零告警。
    */

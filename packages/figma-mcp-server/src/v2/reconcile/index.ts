@@ -13,7 +13,7 @@ import {
   figureSlotsFromIr,
   makeFigureState,
   renderInner,
-  type AssetSpec,
+  type AssetMap,
   type RenderInput,
   type RenderResult
 } from '../render.js';
@@ -527,7 +527,7 @@ async function renderScratch(
   backend: FigmaBackend,
   ir: DocIR,
   plan: Plan,
-  assetMap: Record<string, AssetSpec> | undefined,
+  assetMap: AssetMap | undefined,
   pageId: string | undefined,
   onRoot: (id: string) => void,
   template?: Partial<TemplateRef>,
@@ -552,7 +552,7 @@ async function renderScratch(
   // Only the assets of nodes that will actually be moved out: every export
   // costs real time, and the rest of the scratch doc is thrown away.
   const used = usedAssetKeys(ir, plan, profile.id !== 'parts');
-  const remapped: Record<string, AssetSpec> = {};
+  const remapped: AssetMap = {};
   for (const [key, value] of Object.entries(assetMap ?? {})) {
     if (!used.has(key)) continue;
     const m = /^(\d{2})(\/.*)?$/.exec(key);

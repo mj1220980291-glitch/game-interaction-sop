@@ -104,7 +104,8 @@ export interface TemplateSource {
 export interface TemplateGeometry {
   docBackground?: string;
   chapterWidth?: number;
-  mainImage?: { width: number; height: number };
+  /** 章级主图：尺寸 + 竖叠参数（多图时用）。 */
+  mainImage?: { width: number; height: number; stackGap?: number; maxStack?: number };
   placeholder?: { fill: string; stroke: string };
   bubbleGrid?: Array<{ x: number; y: number }>;
   badgeSize?: { width: number; height: number };
@@ -228,8 +229,16 @@ function parseGeometry(raw: unknown, warnings: string[]): TemplateGeometry | und
   else if (cw !== undefined) drop('chapterWidth');
 
   const mi = size(raw['mainImage']);
-  if (mi) out.mainImage = mi;
-  else if (raw['mainImage'] !== undefined) drop('mainImage');
+  if (mi) {
+    const extra = isRecord(raw['mainImage']) ? raw['mainImage'] : {};
+    const gap = extra['stackGap'];
+    const max = extra['maxStack'];
+    out.mainImage = {
+      ...mi,
+      ...(typeof gap === 'number' && gap >= 0 ? { stackGap: gap } : {}),
+      ...(typeof max === 'number' && max > 0 ? { maxStack: Math.floor(max) } : {})
+    };
+  } else if (raw['mainImage'] !== undefined) drop('mainImage');
 
   const ph = raw['placeholder'];
   if (isRecord(ph)) {

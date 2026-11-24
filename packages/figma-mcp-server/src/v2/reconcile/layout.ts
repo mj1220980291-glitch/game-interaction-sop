@@ -11,7 +11,7 @@
 
 import type { DocIR, SemanticCluster } from '../ir.js';
 import { inlineRoleSuffix } from '../role-suffix.js';
-import type { AssetSpec } from '../render.js';
+import { toAssetList, type AssetMap } from '../render.js';
 import type { FigmaBackend, StampEntry } from '../figma-client.js';
 import { SECTION_CHILD_NAMES } from '../template-map.js';
 import { isFigure } from '../template/runs.js';
@@ -304,7 +304,7 @@ export function buildCreateStamps(
   tree: Tree,
   layout: DocLayout,
   ir: DocIR,
-  assetMap: Record<string, AssetSpec> | undefined
+  assetMap: AssetMap | undefined
 ): StampEntry[] {
   const out = new Map<string, StampEntry>();
   const put = (nodeId: string | undefined, stamp: object, captureHash = false) => {
@@ -357,7 +357,7 @@ export function buildCreateStamps(
 
     slot(sl.nameId, { role: 'section.name' });
     if (!section.isGlobalSpec) {
-      const asset = assetMap?.[section.index];
+      const asset = toAssetList(assetMap?.[section.index])[0];
       slot(
         sl.mainId,
         { role: 'main', ...(asset && asset.type !== 'skip' ? { asset } : {}) },
@@ -397,7 +397,7 @@ export function buildCreateStamps(
         };
         let capture = false;
         if (exp.t === 'figure') {
-          const asset = assetMap?.[`${section.index}/${ci + 1}/${exp.ordinal}`];
+          const asset = toAssetList(assetMap?.[`${section.index}/${ci + 1}/${exp.ordinal}`])[0];
           if (asset?.type === 'figma_node') item.asset = asset;
           capture = true;
         }
@@ -436,7 +436,7 @@ export async function stampRenderedDoc(
   backend: FigmaBackend,
   rootId: string,
   ir: DocIR,
-  assetMap: Record<string, AssetSpec> | undefined
+  assetMap: AssetMap | undefined
 ): Promise<StampedDoc> {
   if (!backend.readStampedTree || !backend.stampNodes) {
     throw new Error('backend lacks readStampedTree / stampNodes');
