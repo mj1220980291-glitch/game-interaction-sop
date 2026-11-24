@@ -121,6 +121,21 @@
 - `summary.figuresPlaced` 只计 `filled`，`summary.figuresPlaceholder` 计 `placeholder`
 - 同步认槽用 stamp 里的 `asset`，占位文案被删也不影响配对
 
+### 章级多图（2026-11-24 起）
+
+`assetMap["NN"]`（章级主图）现在可以是**数组**，按序竖叠在章节左列（`界面` 纵向容器，间距取 `geometry.mainImage.stackGap`，默认 20）：
+
+```json
+{ "01": [ { "type": "figma_node", "fileKey": "…", "nodeId": "…" },
+          { "type": "figma_node", "fileKey": "…", "nodeId": "…" } ] }
+```
+
+- 单个 `AssetSpec` 等价于长度为 1 的数组（旧写法不用改）
+- 上限 `geometry.mainImage.maxStack`（默认 6），超出只落前 N 张并报 `V2_W_CHAPTER_IMAGE_CLIPPED`
+- 第 2..N 张的克隆体自动去掉标号容器与占位文案（标号只属于第一张）
+- `summary.imagesPlaced` = 有主图的**章数**；`summary.chapterImagesPlaced` = 实际落图**张数**
+- 同步不重放章级图：图数与画布不一致时记 `needs-new-node` 冲突，重渲染才生效
+
 ---
 
 ### 渲染期样式归一化（2026-10-31 起）

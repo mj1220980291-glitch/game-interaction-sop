@@ -121,6 +121,7 @@ export interface PartsRenderResult {
     /** 归一后仍不合格（或找不到矩形）的配图槽数：验收时应为 0。 */
     figureSlotsUnhealthy?: number;
     /** 收尾时把章节根与栏目接回 HUG 的章节数。 */
+    chapterImagesPlaced?: number;
     chaptersNormalized?: number;
   };
 }
@@ -214,6 +215,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
   assertCapabilityConflicts(ir, plan.top, pack, warnings);
 
   let imagesPlaced = 0;
+  let chapterImagesPlaced = 0;
   let placeholdersUsed = 0;
 
   const top = await stage('instantiate.top', () =>
@@ -369,6 +371,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
       })
     );
     clustersBefore += section.clusters.length;
+    chapterImagesPlaced += placed.images;
     if (placed.image) imagesPlaced += 1;
     else placeholdersUsed += 1;
     figuresPlaceholder += placed.figuresPlaceholder;
@@ -410,6 +413,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
       clusterCount: ir.sections.reduce((n, s) => n + s.clusters.length, 0),
       bubbleCount: badgeRenderMode(plan.cluster.badge) === 'container' ? ir.sections.reduce((n, s) => n + s.clusters.length, 0) : 0,
       imagesPlaced,
+      chapterImagesPlaced,
       placeholdersUsed,
       figuresPlaced: figures.placed,
       figuresPlaceholder,
@@ -939,6 +943,8 @@ async function fillChapter(
   ctx: FillChapterCtx
 ): Promise<{
   image: boolean;
+  /** 本章实际落上去的章级图张数（含竖叠的第 2..N 张）。 */
+  images: number;
   clusters: PartsClusterLayout[];
   figuresPlaceholder: number;
   bubbles: BubbleRecord[];
@@ -987,6 +993,7 @@ async function fillChapter(
     ? named[chapterPlan.mainImageHint.name]
     : undefined;
   let image = false;
+  let images = 0;
   const wanted = ctx.assets.filter((a) => a.type !== 'skip');
   const maxStack = ctx.geometry?.mainImage?.maxStack ?? 6;
   const stack = wanted.slice(0, maxStack);
@@ -999,11 +1006,13 @@ async function fillChapter(
   if (mainImage) {
     if (stack.length > 0) {
       image = await applyAsset(backend, mainImage, stack[0]!);
+      if (image) images += 1;
       // 模板的 `主图占位` 是虚线框：只换 fill 会留一圈虚线压在截图上。
       if (backend.clearStrokes) await backend.clearStrokes([mainImage.id]);
       if (mainImageHint) await backend.deleteNodes([mainImageHint.id]);
       if (stack.length > 1) {
         const extra = await stackChapterImages(backend, mainImage, stack.slice(1), ctx, section.index);
+        images += extra;
         if (extra > 0) image = true;
       }
     } else {
@@ -1226,6 +1235,7 @@ async function fillChapter(
 
   return {
     image,
+    images,
     clusters,
     figuresPlaceholder,
     bubbles: bubbles.map((bubble, i) => ({

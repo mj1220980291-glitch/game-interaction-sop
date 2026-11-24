@@ -425,7 +425,10 @@ export interface RenderResult {
     sectionCount: number;
     clusterCount: number;
     bubbleCount: number;
+    /** 有主图的章数（一章多图也只计 1）。 */
     imagesPlaced: number;
+    /** 实际落上去的章级图张数（含竖叠的第 2..N 张）。 */
+    chapterImagesPlaced?: number;
     placeholdersUsed: number;
     /** `配图` placeholders filled from `"NN/C/K"` assets. */
     figuresPlaced: number;
@@ -792,6 +795,9 @@ export async function renderV2MarkdownToFigma(
               : {}),
             ...(partsSummary.chaptersNormalized !== undefined
               ? { chaptersNormalized: partsSummary.chaptersNormalized }
+              : {}),
+            ...(partsSummary.chapterImagesPlaced !== undefined
+              ? { chapterImagesPlaced: partsSummary.chapterImagesPlaced }
               : {})
           }
         : {

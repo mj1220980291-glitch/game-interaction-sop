@@ -1,14 +1,17 @@
 # CHANGELOG
 
 
-## 未发布 — 章级多图（chapter-multi-image 第 1 阶段）
+## 未发布 — 章级多图（0.5.4 / chapter-multi-image）
 
 - `assetMap["NN"]` 支持 `AssetSpec | AssetSpec[]`：数组按序竖叠在章节左列；单值等价长度 1（旧写法零改动）。入口 `toAssetList()` 归一，配图/同步侧取首元素。
 - 渲染：`fillChapter` 改为 `assets[]`。N>1 时以「主图槽的父级」为原型 `batchCloneNodes` 克隆 N-1 份挂进竖向左列，克隆体删除标号容器与占位文案后逐张落图；超 `geometry.mainImage.maxStack`（默认 6）或模板没有竖向列时只落第一张并报 `V2_W_CHAPTER_IMAGE_CLIPPED`。
 - 模板（画布）：`燕云 / 章节` 的 `舞台` 外包一层 `界面`（VERTICAL、`itemSpacing = 20`、2400 宽、HUG）；备份组件重建为 `256:80690`。
 - Pack：`geometry.mainImage` 支持 `stackGap` / `maxStack`，燕云 pack 取 20 / 6。
 - 真机（`257:81558`）：01 章 3 张竖叠（y=0 / 1370 / 2740，各 2400×1350，列高 4090 = 3×1350 + 2×20），克隆体 `气泡` 计数 0；02 章单图走原路径；二次同步 `changes` / `conflicts` 空（仅两章 `状态说明` foreign）。
-- 未完成（记在 change 里）：多图渲染单测、同步侧「图数变化」冲突分支、`packages/skill/references/template-1-14.md` 的数组写法。
+- `summary` 口径拆开：`imagesPlaced` = 有主图的**章数**，新增 `chapterImagesPlaced` = 实际落图**张数**（此前 3 张图只记 1，重试成功也不回填）。
+- 同步侧补齐：`assetMap["NN"]` 给数组时对比画布该章图槽数，不一致记 `needs-new-node`（`章级图 N→M`）并保留画布——同步不重放章级图（会牵动标号锚点基准）。
+- 测试：新增 `tests/v2/render-parts-multi-image.spec.ts`（3 张竖叠 / 单值等价 / 超 maxStack 三例）；全量 **100 文件 / 895 测试**。
+- 文档：`docs/templates/燕云声明化.md`、`packages/skill/references/template-1-14.md` 补 `assetMap["NN"]` 数组写法。
 
 ## 未发布 — 燕云全内容稿版式（0.5.3）
 

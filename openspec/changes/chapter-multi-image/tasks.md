@@ -21,13 +21,13 @@
 
 ## 4. 同步
 
-- [ ] 4.1 `reconcile/plan.ts`：章级 `figure`-以外的新 conflict 分支——`assetMap["NN"]` 张数与画布 `界面` 子节点数不等时记 `needs-new-node`（detail 含 `N→M`）
-- [ ] 4.2 相等时不重放图（不打 stamp、不进 changes）
-- [ ] 4.3 二次同步仍须 `changes: []` / `conflicts: []`
+- [x] 4.1 `reconcile/plan.ts`：章级 `figure`-以外的新 conflict 分支——`assetMap["NN"]` 张数与画布 `界面` 子节点数不等时记 `needs-new-node`（detail 含 `N→M`）
+- [x] 4.2 相等时不重放图（不打 stamp、不进 changes）
+- [x] 4.3 二次同步仍须 `changes: []` / `conflicts: []`
 
 ## 5. 测试
 
-- [ ] 5.1 `tests/v2/render-parts-multi-image.spec.ts`：1/3 张、克隆体无 `气泡`、`界面` 高 = N×1350+(N-1)×20、单图不加容器
+- [x] 5.1 `tests/v2/render-parts-multi-image.spec.ts`：1/3 张、克隆体无 `气泡`、`界面` 高 = N×1350+(N-1)×20、单图不加容器
 - [ ] 5.2 `render-adaptive` / `render-badge-anchor` 既有用例保持绿（证明锚点未漂）
 - [x] 5.3 `bundled-yanyun-pack.spec.ts`：`stackGap` / `maxStack`
 - [ ] 5.4 超上限、无 `界面` 列两条降级用例
@@ -41,5 +41,5 @@
 ## 7. 文档
 
 - [ ] 7.1 `docs/templates/燕云声明化.md` 补多图写法与限制
-- [ ] 7.2 `packages/skill/references/template-1-14.md` 补 `assetMap["NN"]` 数组形态
+- [x] 7.2 `packages/skill/references/template-1-14.md` 补 `assetMap["NN"]` 数组形态
 - [ ] 7.3 `CHANGELOG.md` / `openspec/HANDOFF.md` / 本 change 归档

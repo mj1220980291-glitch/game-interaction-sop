@@ -25,6 +25,7 @@ import {
   type PlanBatch,
   type Ref,
   type Resolver,
+  type ReconcileConflict,
   type ScratchRef
 } from './plan.js';
 import { buildSnapshot } from './snapshot.js';
@@ -40,6 +41,7 @@ import type { TemplateRef } from '../template-config.js';
 import type { TemplatePack } from '../template/schema.js';
 import { Tree } from './tree.js';
 import { ruleFor } from '../capability-contract.js';
+import { CHAPTER_SLOTS } from '../template-slots.js';
 
 export type { ReconcileChange, ReconcileConflict, ReconcilePreserved } from './plan.js';
 
@@ -183,8 +185,35 @@ export async function reconcileV2(
           .join(' / ')}）。配回模板包后重跑可补齐。`
     });
   }
+  // 章级多图不在同步里增删槽（会牵动标号锚点基准）：`assetMap["NN"]` 给的是数组时，
+  // 对比画布上该章的图槽数与数组长度，不等就记一条 needs-new-node 提示重渲染。
+  const imageMismatch: ReconcileConflict[] = [];
+  if (partsPack) {
+    for (const section of ir.sections) {
+      const spec = input.assetMap?.[section.index];
+      if (!Array.isArray(spec)) continue;
+      const want = spec.filter((a) => a && a.type !== 'skip').length;
+      const hit = snap.sections.find((s) => s.W === section.name && s.node);
+      if (!hit?.node) continue;
+      const { nodes } = await backend.scanSubtree(hit.node.id, 20000);
+      const have = nodes.filter((n) => n.name === CHAPTER_SLOTS.mainImage).length;
+      if (have !== want) {
+        imageMismatch.push({
+          path: section.index,
+          kind: 'needs-new-node',
+          markdown: `章级图 ${have}→${want}`,
+          nodeId: hit.node.id
+        });
+      }
+    }
+  }
+
   const warnings = [...parseWarnings, ...snap.warnings, ...plan.warnings, ...adoptWarnings];
-  const report = { changes: plan.changes, conflicts: plan.conflicts, preserved: plan.preserved };
+  const report = {
+    changes: plan.changes,
+    conflicts: [...plan.conflicts, ...imageMismatch],
+    preserved: plan.preserved
+  };
   /** 本次同步后画布上的标号：章节 → 簇序号 + 节点 id（对账用，E5）。 */
   const bubbles: Array<{ section: string; cluster: number; nodeId: string }> = [];
   const chapterFor = (i: number, section: DocIR['sections'][number]) => {
@@ -395,7 +424,7 @@ export async function reconcileV2(
       runId,
       ...(transient ? { sideEffects: { appliedPaths } } : {}),
       changes: plan.changes.filter((c) => done.has(plan.changeBatch.get(c) ?? '')),
-      conflicts: plan.conflicts,
+      conflicts: report.conflicts,
       preserved: plan.preserved
     });
   } finally {
