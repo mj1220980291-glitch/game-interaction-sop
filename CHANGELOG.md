@@ -1,6 +1,13 @@
 # CHANGELOG
 
 
+## 未发布 — 燕云簇「职能标记」改自动布局（模板侧）
+
+- 现象：渲染出的职能标签（GUI / 程序 / 动效）之间出现空洞——`燕云 / 簇 v2`（`229:34987`）的 `职能标记` 载体是 `layoutMode: NONE` + 三个 `ABSOLUTE` 子级，隐藏中间标签（如只写 `@GUI @程序`）时位置不回收。
+- 修法（画布）：载体改 `HORIZONTAL` 自动布局、`itemSpacing = 24`、宽高 HUG、`counterAxisAlignItems = CENTER`，子级 `layoutPositioning = AUTO`；标题行 SPACE_BETWEEN 保持靠右。与「燕云模板」源稿（`注意` 容器 519 = 164+24+131+24+176）一致。
+- 备份：`燕云 / 簇 v2（备份 20261124）`（`261:83626`）。**画布改动不在 git**，重编模板前先保住。
+- 真机：`261:84013`（夜探黑风寨稿）标签流式排列无空洞，`@GUI` 单独时靠右。
+
 ## 未发布 — 章节级状态说明（0.5.5 / chapter-status-note）
 
 - md 新增章节级可选行：`## NN. 名称` 之后、第一个 `###` 之前写 `状态说明：<文本>`（全角/半角冒号都认）。解析进 `InterfaceSection.statusNote`；写在 `###` 之后不认；多行取第一行并报 `V2_W_CHAPTER_STATUS_DUPLICATED`。
