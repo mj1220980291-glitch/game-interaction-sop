@@ -27,13 +27,13 @@
     "variantPrefix": "职能标记=",
     "labelTextName": "文本",
     "variantKeys": {
-      "策划": "f8a863b0bf5292b0af1de94ad34df79e4d2cdae4",
-      "拼接": "59affd1f9571d491d47ff6faca4d392e8b52c36b",
-      "GUI": "5b5ecdd3f0be7747a2a2cf8b584e186f4d309bb2",
-      "动效": "72f1dc338ab428ab013c662baa9218aaf7aa0f18",
-      "音频": "718879cfd47e0aae7c8fb319baf2be7feb869420",
-      "程序": "9b3333d03b5426a739e8b06a7788b1aa77a57996",
-      "美术": "40eedf59b32b8c01ed203e5a2130b739145f36e1"
+      "策划": "21f6022c562836ddcf33b0a9c757362e3e787c9a",
+      "拼接": "75350ecfbc6b15aadb277f38ba82e050b1b142b6",
+      "GUI": "9f5deff5b9302b0cbcae6a0d7123cb0a8e081ff1",
+      "动效": "04aafa81ac843dbf1507c9c0696de122ee7bd472",
+      "音频": "211ea81e2b4f84dfa6fac420606ce0b5d5b33cba",
+      "程序": "a6ed9ddf416aeb1ac40216125c392aab6888d176",
+      "美术": "b800f7f16b82ac8a5dbe7989b1f2fe9cba2814f8"
     }
   },
   "anchors": {},
@@ -56,7 +56,7 @@
       "width": 75,
       "height": 94
     },
-    "rootGap": 160,
+    "rootGap": 40,
     "sectionShell": [
       {
         "padding": {
@@ -249,13 +249,13 @@
           "variantPrefix": "职能标记=",
           "labelSlot": "文本",
           "variants": {
-            "策划": "f8a863b0bf5292b0af1de94ad34df79e4d2cdae4",
-            "拼接": "59affd1f9571d491d47ff6faca4d392e8b52c36b",
-            "GUI": "5b5ecdd3f0be7747a2a2cf8b584e186f4d309bb2",
-            "动效": "72f1dc338ab428ab013c662baa9218aaf7aa0f18",
-            "音频": "718879cfd47e0aae7c8fb319baf2be7feb869420",
-            "程序": "9b3333d03b5426a739e8b06a7788b1aa77a57996",
-            "美术": "40eedf59b32b8c01ed203e5a2130b739145f36e1"
+            "策划": "21f6022c562836ddcf33b0a9c757362e3e787c9a",
+            "拼接": "75350ecfbc6b15aadb277f38ba82e050b1b142b6",
+            "GUI": "9f5deff5b9302b0cbcae6a0d7123cb0a8e081ff1",
+            "动效": "04aafa81ac843dbf1507c9c0696de122ee7bd472",
+            "音频": "211ea81e2b4f84dfa6fac420606ce0b5d5b33cba",
+            "程序": "a6ed9ddf416aeb1ac40216125c392aab6888d176",
+            "美术": "b800f7f16b82ac8a5dbe7989b1f2fe9cba2814f8"
           }
         },
         "badge": {
