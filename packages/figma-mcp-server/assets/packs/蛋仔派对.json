@@ -23,13 +23,13 @@
     "variantPrefix": "职能标记=",
     "labelTextName": "文本",
     "variantKeys": {
-      "策划": "f8a863b0bf5292b0af1de94ad34df79e4d2cdae4",
-      "拼接": "59affd1f9571d491d47ff6faca4d392e8b52c36b",
-      "GUI": "5b5ecdd3f0be7747a2a2cf8b584e186f4d309bb2",
-      "动效": "72f1dc338ab428ab013c662baa9218aaf7aa0f18",
-      "音频": "718879cfd47e0aae7c8fb319baf2be7feb869420",
-      "程序": "9b3333d03b5426a739e8b06a7788b1aa77a57996",
-      "美术": "40eedf59b32b8c01ed203e5a2130b739145f36e1"
+      "策划": "43664caeaa5bde41016b8a9a71dcfff397d1ad76",
+      "拼接": "36ebcbcdbbd0eed2b086f96eb1d75147e7657213",
+      "GUI": "cf865b2d5aa6453d746acd7e26e21d6b90350610",
+      "动效": "d17be5bd2480bd534fbb8d2e99e3364a0a98c6ee",
+      "音频": "8cf845c1377bbe9f346d087cf242cd1d840271fa",
+      "程序": "39de35ea5322fb2d205d21f8d7b9e54346492f00",
+      "美术": "cc02d82acb43d7e6d41469da54857801bc892540"
     }
   },
   "geometry": {
