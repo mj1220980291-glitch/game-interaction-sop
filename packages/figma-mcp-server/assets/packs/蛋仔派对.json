@@ -13,7 +13,7 @@
     "clusterGroups": "none",
     "badgeSlot": "container",
     "numberBadge": "instance",
-    "roleAnnotation": "inline-suffix",
+    "roleAnnotation": "component-variant",
     "figure": "named-group",
     "hiddenPool": "reuse",
     "column": "right"
