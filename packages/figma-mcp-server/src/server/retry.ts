@@ -9,7 +9,10 @@
 /** 只有「连接类」错误才重试；「没发布」「找不到」这种重试也没用。 */
 export function isTransientBridgeError(error: unknown): boolean {
   const message = String((error as Error)?.message ?? error ?? '');
-  return /timed out|timeout|Unable to establish connection|Connection closed|ECONNRESET|EPIPE/i.test(
+  // `Connection replaced by same file reconnection`：同一个文件里有另一个插件实例
+  // 接管了连接（网页端 + 桌面端插件版本不一致时最常见）。等一会儿重连就能过，
+  // 不该整轮渲染作废（真机 2026-12-01：warmup 与 section.wrap 都栽在这句上）。
+  return /timed out|timeout|Unable to establish connection|Connection closed|Connection replaced|ECONNRESET|EPIPE/i.test(
     message
   );
 }

@@ -231,6 +231,28 @@ TBD - created by archiving change parts-doc-reconcile-sync. Update Purpose after
 - **WHEN** `roleAnnotation = inline-suffix`，md 含 `@策划`
 - **THEN** 渲染 SHALL 仍按句尾写法处理，SHALL NOT 创建任何 `职能标记` 实例
 
+#### Scenario: 句尾职能上色
+
+- **WHEN** `roleAnnotation = inline-suffix`，簇正文以 `@GUI` / `@程序` 结尾
+- **THEN** 这些 token 的字符颜色 SHALL 按 `ROLE_COLORS` 写入（与 legacy 路径同一份实现 `role-paint`），SHALL NOT 保持正文默认色
+- **AND** 上色 SHALL 复用该簇已有的子树扫描结果，SHALL NOT 为每个簇额外多扫一遍
+
+### Requirement: 失败清理与阶段耗时
+
+多部件渲染 SHALL 记录本轮创建的节点（顶部 / 章节 / 结尾 / 章节外壳 / 底部留白 / 根帧），渲染抛错时 SHALL 倒序删除它们；删除失败 SHALL NOT 覆盖原始错误。
+
+渲染 SHALL 记录每一步的耗时，并在成功返回体里给出 `timings{totalMs, stages[]}`，同时落盘 `~/.game-interaction-sop/render-timings.json`（覆盖上一份）。落盘失败 SHALL NOT 使渲染失败。
+
+#### Scenario: 整轮重试不留第二份文档
+
+- **WHEN** 首轮在 `fill.cluster*` 抛瞬时错误，引擎整轮重试并成功
+- **THEN** 页面上 SHALL 只有重试那一次创建的文档根帧
+
+#### Scenario: 超时后仍可定位慢阶段
+
+- **WHEN** 渲染耗时超过宿主请求窗口，调用方拿不到响应
+- **THEN** 引擎 SHALL 在渲染结束时把 `timings` 写入磁盘，事后可据此定位最慢的 stage
+
 ### Requirement: 同步不重复插入职能条目
 
 多部件文档走同步时，`@职能` 条目 SHALL NOT 被当作普通正文条目参与文本对齐以外的处理：其载体是组件实例，比对 SHALL 用实例内正文节点（见「职能实例的正文节点定位」）。

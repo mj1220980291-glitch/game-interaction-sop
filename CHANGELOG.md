@@ -1,6 +1,39 @@
 # CHANGELOG
 
 
+## 未发布 — `warmup_template_pack`：把库组件冷导入从渲染里摘出去（0.5.7）
+
+- **根因（实测，不是推断）**：跨文件 `importComponentByKeyAsync` **冷导入 8–20s+**，热了之后 3–25ms（插件会话内缓存）。冷态一次 2 章 6 簇渲染，光是 4 个部件 + 若干角色变体的首导就能吃满 60s 宿主窗口。
+- 实测数字（2026-11-30，沙盒 `0eoR7…`）：单 key 冷导入 `7884ms`；另一 key `>20263ms`；同一 key 第二次 `3ms`；`燕云 / 顶部` 首次 `8ms`（会话内已缓存）；1 章 3 簇首次渲染 `totalMs 5569`，2 章 6 簇热态 `totalMs 2466`（`chapter.cluster*` 207–336ms/簇）。
+- 新增工具 `warmup_template_pack({path?, project?})`：逐 key 导入包内 4 部件 + 全部角色变体，返回 `warmed[{label,key,ms,ok,err?}] / totalMs / cold / slow`；单 key 失败不中断，整体 `ok:false` 并附处置建议。
+- 单测：`tests/v2/warmup-tool.spec.ts`（10 key 全成功 / 单 key 失败 / 缺后端报错），`tests/server.spec.ts` 工具清单同步。
+- 测试：全量 **104 文件 / 908 测试**，tsc 通过。
+- **已知残留（需 Figma 侧处理）**：`燕云 / 簇 v2`（`229:34987`）内仍嵌 3 个可见 `职位=GUI/VX/程序` 帧。引擎按 pack 的 `variantPrefix`（`职能标记=`）扫描载体，扫不到它们，于是每簇同时出现「新建的职能标记实例」+「3 个旧职位标签」。真机 `261:1141`：12 个 `职能标记=` 实例 + 18 个可见 `职位=`（6 簇 × 3）。
+
+## 未发布 — 单包项目里 md 校验与句尾职能上色（0.5.6）
+
+- 现象一：`validate_v2_markdown` 固定按官方 1:14 判，蛋仔稿报「缺设计总览 + 簇缺 @角色行」6 条、燕云稿报「缺设计总览」1 条硬错——这些在各自模板包下都合法。渲染侧本来就是对的，两边口径不一致会把改稿引到错方向。
+- 现象二：`roleAnnotation: inline-suffix`（蛋仔）的句尾 `@GUI` 在声明化多部件路径里不上色，写成普通黑字；上色实现只存在于 legacy 单件路径。
+- 修法一：`validate_v2_markdown` 与渲染共用 `resolvePackWithTrace` 定位项目包，命中即用 `parseOptsFor(pack.capabilities)`，返回体新增 `pack{path,origin,capabilities}`；未命中保持严格口径。
+- 修法二：`roleColorRanges` / `paintRoleTokens` 抽到 `src/v2/role-paint.ts`（`render.ts` 保留同名 re-export，测试不变）；多部件路径在 `roleBlocks === 'suffix'` 时用**该簇已有的扫描结果**上色，不额外加 RPC。
+- 真机：蛋仔稿 `253:5043` 上 `@GUI` = `255,145,84`、`@程序` = `58,220,255`（`ROLE_COLORS`），9 个含 `@` 的 TEXT 全部命中。
+- spec：`engine-mcp-server` 新增「validate_v2_markdown 的模板包口径」，`render-reconcile-parts` 新增「句尾职能上色」场景。
+- 测试：新增 `tests/v2/validate-pack-aware.spec.ts`（蛋仔包 ok / 无包回落官方报 O1）；全量 **103 文件 / 905 测试**，tsc 通过。
+
+### 渲染侧：key 冒烟 / 失败清理 / 阶段耗时（同版本）
+
+- **显式 `template.componentKey` 先冒烟**：多部件路径本来不读它，写错 key 会静默渲染成功（真机 2026-11-26：全零 key 照样出图，且重试留两份）。现在入参带 key 时先 `importComponentByKeyAsync` 冒烟，**独立 10s 超时**——不可用的 key 会一直挂着把宿主 60s 耗光。实测：全零 key 10.0s 返回 `V2_TEMPLATE_KEY_STALE`，画布零新增。
+- 冒烟只针对**入参**里的 key：`~/.game-interaction-sop/template.json` 里那份是老单件模板遗留（`29a36b6c…`，实测 import 挂 >30s），parts 路径不读它，跟着冒烟会让有包的项目被过时的全局配置卡死。
+- **失败清理**：`renderFromParts` 记录本轮创建的 top / chapter / footer / 外壳 / 分隔 / 根帧，抛错时倒序删除，避免整轮重试在页上叠出第二份文档。
+- **阶段耗时**：`stage()` 记录每步毫秒，返回体新增 `timings{totalMs,stages[]}`，并落盘 `~/.game-interaction-sop/render-timings.json`——撞宿主 60s 拿不到响应时，事后仍能看清是哪一段慢。
+- 测试：全量 **103 文件 / 905 测试**，tsc 通过。
+- **未验证**：失败清理与耗时表在真机**尚未跑到成功路径**——当前环境里 `职能标记` 的**变体 key 跨文件 import 会挂**（`f8a863…` / `5b5ecc…` / `9b3333…` / `718879…` 4 个 key 3s 竞速全超时；同文件 import 也 >30s），而 `燕云 / 簇 v2`、`燕云 / 章节` 同样跨文件只要 4–6ms。症状与 HANDOFF「库资产失效期」一致，需在库文件重新发布「职能标记」组件集后再验。
+
+### 数据修正（模板包声明与已发布库不一致）
+
+- **蛋仔派对 `capabilities.figure`：`none` → `named-group`**。`蛋仔派对 / 簇`（`110:114`）里本来就有 `配图` GROUP（872×490）+ `配图占位` RECTANGLE + `配图占位文案`，声明写成 `none` 导致：`配图：` 条目被渲染丢弃（`V2_W_FIGURE_DROPPED`）、配图槽被藏、带 `配图：` 的 md 同步报 `V2_RECONCILE_ITEM_OUT_OF_RANGE`（渲染丢、同步不丢）。修后真机 `255:382`：`figuresPlaced 1`，`配图占位` 落 860×480 crop 图，幂等同步 `changes: []`。
+- **燕云 pack `roleBlock`：`职位=GUI/VX/程序`（三个 2026-11-24 已删的草稿 key）→ 官方 1.14 的 7 个 `职能标记=` 变体**。`layout.blocks[].roles.variants` 同步改，删掉指向已删组件集的 `componentSetKey`。仅数据层面；`燕云 / 簇 v2`（`229:34987`）内部仍嵌着 `职位=GUI/VX/程序` 实例，需在 Figma 侧清理后重新发布才生效。
+
 ## 未发布 — 燕云簇「职能标记」改自动布局（模板侧）
 
 - 现象：渲染出的职能标签（GUI / 程序 / 动效）之间出现空洞——`燕云 / 簇 v2`（`229:34987`）的 `职能标记` 载体是 `layoutMode: NONE` + 三个 `ABSOLUTE` 子级，隐藏中间标签（如只写 `@GUI @程序`）时位置不回收。

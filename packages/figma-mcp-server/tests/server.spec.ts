@@ -53,7 +53,8 @@ describe('mcp server — tool registration', () => {
       'get_skill_requirements',
       'render_v2_markdown_to_figma',
       'validate_phase1_signoff',
-      'validate_v2_markdown'
+      'validate_v2_markdown',
+      'warmup_template_pack'
     ]);
   });
 

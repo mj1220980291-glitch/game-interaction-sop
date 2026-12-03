@@ -41,13 +41,35 @@ describe('燕云声明化基线包', () => {
     ]);
   });
 
-  it('形态：序号实例 / 职位= 角色 / 4600 两栏章节', () => {
+  it('形态：序号实例 / 职能标记= 七变体 / 4600 两栏章节', () => {
     const pack = loadPack();
     const cluster = pack.layout!.blocks.find((b) => b.id === 'cluster')!;
     expect(cluster.badge).toEqual({ mode: 'instance', labelSlot: '序号' });
     expect(cluster.numbering).toBe('per-section');
-    expect(cluster.roles?.variantPrefix).toBe('职位=');
-    expect(Object.keys(cluster.roles?.variants ?? {}).sort()).toEqual(['GUI', 'VX', '程序']);
+    // 角色变体取官方 1.14 页的「职能标记」组件集（七个彩色标签）。
+    // 2026-11-26 前这里是燕云页自建的 `职位=GUI/VX/程序` 三个草稿变体，
+    // 那批组件 2026-11-24 已从库里删除，pack 没跟上 → 用到 策划/音频/美术
+    // 的条目直接 V2_ROLE_BLOCK_UNAVAILABLE。
+    expect(cluster.roles?.variantPrefix).toBe('职能标记=');
+    expect(Object.keys(cluster.roles?.variants ?? {}).sort()).toEqual([
+      'GUI',
+      '动效',
+      '拼接',
+      '程序',
+      '策划',
+      '美术',
+      '音频'
+    ]);
+    expect(pack.roleBlock?.variantPrefix).toBe('职能标记=');
+    expect(Object.keys(pack.roleBlock?.variantKeys ?? {}).sort()).toEqual([
+      'GUI',
+      '动效',
+      '拼接',
+      '程序',
+      '策划',
+      '美术',
+      '音频'
+    ]);
     // 4600 = 内容 4320（界面 2400 + 间距 145 + 说明栏 1775）+ 左右 140 内边距；
     // 两栏并列不重叠（2026-11-24 按源稿改正，此前是 2680 宽 + 说明栏 ABSOLUTE 覆盖）。
     expect(pack.geometry?.chapterWidth).toBe(4600);

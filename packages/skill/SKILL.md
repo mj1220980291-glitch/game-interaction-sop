@@ -150,7 +150,7 @@ description: "游戏交互需求 → 交互文档的完整 SOP。使用场景：
 - **主图用 `figma_instance`**：放的是母版/粘贴子版的真实实例（等比缩放居中、删除占位），不是栅格图片
 - `- @职能：正文` 条目渲染成「职能标记」组件实例；模板没配组件集时引擎报 `V2_ROLE_BLOCK_UNAVAILABLE`
 - 文风 mod 契约见 `references/style-mod-schema.md`（含文件选择顺序、首次使用引导、导入/分享）；**唯一沉淀出口是 Phase 5**，Phase 2 / Phase 4 中途不追问；`style.md` 与 base 文件都只读不写，存在 `style_<name>.md` 时每份文档先问一次是否切换
-- **首次使用引导**：项目里既无 `style*.md` 也无合法 `style.config.json` 时，Phase 1 第一回合会介绍 3 份 base 并询问；用户三选一或「都生成」后写入 `style.config.json`，下次打开直接生效
+- **首次使用引导**：项目里缺 `.interaction-sop/template.json` 或既无 `style*.md` 也无合法 `style.config.json` 时，Phase 1 第一回合会一并询问项目模板包（官方 1.14 / 蛋仔派对 / 燕云声明化 / 自定义）与 3 份 base 文风；选定后分别写入 `.interaction-sop/template.json` 与 `style.config.json`，下次打开直接生效
 
 ---
 
@@ -165,7 +165,7 @@ description: "游戏交互需求 → 交互文档的完整 SOP。使用场景：
 ### Figma 连接失败
 
 - **先分清层级**：工具列表里连 `render_v2_markdown_to_figma` 都没有 = MCP 进程没连上（引擎已退出），不要排插件——按 `packages/figma-mcp-server/docs/INSTALL.md`「引擎 MCP 在 host 里连接失败」查，典型是 `spawn npx ENOENT`（PATH 无 node）或 9223 被独立的 `figma-console` 条目占着
-- 读不到文件 / 渲染报 `V2_BACKEND_UNAVAILABLE`、`V2_TARGET_FILE_UNREACHABLE` 时，**优先**让用户在目标文件里启动社区插件 `https://www.figma.com/community/plugin/1695400514520991057`（**网页端即可启动，不需要客户端**）
+- 读不到文件 / 渲染报 `V2_BACKEND_UNAVAILABLE`、`V2_TARGET_FILE_UNREACHABLE` 时，**优先引导用户在 Figma 网页端**打开目标文件并启动社区插件 `https://www.figma.com/community/plugin/1695400514520991057`（网页端免装客户端，且避免同时开着桌面端同文件插件导致 `Connection replaced` 抢连）
 - 起不来才回退本地 Desktop Bridge；两条都不通就停下等用户，不改 Markdown、不降级贴图
 
 ### Anti-Contamination

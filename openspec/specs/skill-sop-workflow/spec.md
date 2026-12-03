@@ -3,6 +3,18 @@
 ## Purpose
 TBD - created by archiving change add-classify-prephase-for-markdown. Update Purpose after archive.
 ## Requirements
+### Requirement: 首次使用引导需确认项目模板包与文风，且优先引导使用网页端 Figma 插件
+
+当项目目录 `.interaction-sop/` 缺少 `template.json` 或缺少文风配置（无 `style*.md` 且无合法 `style.config.json`）时，Phase 1 第一回合 SHALL 主动触发首次使用引导（只问缺失项）：
+
+- **项目模板包选择**：列出官方 1.14 默认 / 蛋仔派对 / 燕云声明化 / 自定义模板，选定后写入 `.interaction-sop/template.json`（决定 Phase 2 写作口径与 Phase 4 渲染部件）
+- **文风选择**：列出 `regular` / `tri-section` / `detailed`（含「都生成」对比），选定后写入 `.interaction-sop/style.config.json`
+- **Figma 插件引导**：在首次引导与后续所有需要连接 Figma 的环节（Phase 1/3/4），SHALL 优先引导用户在 **Figma 网页端**打开目标文件并启动社区插件 `https://www.figma.com/community/plugin/1695400514520991057`（并提醒同一文件勿同时开桌面端插件，避免 `Connection replaced` 抢连）；仅在网页端受限时回退本地 Desktop Bridge
+
+#### Scenario: 首次空项目启动 Phase 1
+- **WHEN** `.interaction-sop/` 下无 `template.json` 且无 `style*.md` / `style.config.json`
+- **THEN** Phase 1 第一回合 SHALL 一并询问项目模板包与文风选择，并优先提示用 Figma 网页端启动社区插件
+
 ### Requirement: phase2 写完整 Markdown 前必须完成 4 步分类决策
 
 当 SOP 进入 phase2（v2 Markdown 生成）时，LLM SHALL 在输出完整 Markdown 之前依次完成下列 4 个子步骤，每步以用户确认作为通过门：
@@ -66,6 +78,7 @@ phase2 在 LLM 输出完整 Markdown 后给用户的自检清单中，MUST 在�
 - `[ ] 【T9】每簇按"是什么 → 怎么交互 → 有哪些状态 → 反馈"顺序书写；状态行连续；动效句在簇末`
 - `[ ] 【状态行】写作"xx状态：出现条件"或只写"xx状态"；冒号后不写外观、不写动效（动效另起一条动效句）；无 `状态·` 前缀`
 - `[ ] 【W3】配图 bullet 紧跟它所说明的规则；状态类簇一态一图`
+- `[ ] 【语言与标点】正文全用中文全角标点（`，。：；？！（）`），无英文半角标点；引号用双引号（`“”` / `「」`），不用单引号（`'` / `‘’`）；表述易读、说人话，无绕口官话或生硬翻译腔`
 
 #### Scenario: 自检清单展示
 

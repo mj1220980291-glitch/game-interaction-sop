@@ -60,6 +60,22 @@ proxy 与 backend SHALL 使用同一 MCP client；withFileKey SHALL 保持逐调
 - **THEN** SHALL 仅在目标父节点启用自动布局时写入 `layoutPositioning`；自由布局 SHALL 直接保留 x/y，不写入不合法的 ABSOLUTE
 - **AND** 自动布局父级下的 ABSOLUTE SHALL 保留；实际插件脚本 mock SHALL 拒绝无父级或 NONE 父级下的 ABSOLUTE 赋值
 
+### Requirement: validate_v2_markdown 的模板包口径
+
+`validate_v2_markdown` SHALL 与渲染使用同一套模板包查找顺序定位项目包，并把该包的 `capabilities` 作为解析期开关（`parseOptsFor`）：包声明 `overview: none` 时 SHALL NOT 要求 `## 设计总览`；`roleAnnotation` 为 `inline-suffix` / `none` 时 SHALL NOT 要求簇首 `@角色` 行。
+
+命中包时返回体 SHALL 带 `pack{path,origin,capabilities}`；未命中时 SHALL 保持官方 1:14 的严格口径，SHALL NOT 因包缺失而放宽。
+
+#### Scenario: 蛋仔项目校验句尾职能稿
+
+- **WHEN** 项目包 `capabilities.overview = none`、`roleAnnotation = inline-suffix`，md 无设计总览、职能写在条目句尾
+- **THEN** 返回 `ok: true`，`pack.capabilities.roleAnnotation` 为 `inline-suffix`
+
+#### Scenario: 未命中包保持严格口径
+
+- **WHEN** 机器上没有任何模板包，md 缺 `## 设计总览`
+- **THEN** 返回 `V2_O1_OVERVIEW_MISSING`
+
 ### Requirement: 引擎对外工具集
 
 MCP Server `figma-interaction-doc-engine` SHALL 只暴露 v2 Markdown 管道所需的原生工具，外加从 figma-console-mcp 代理转发的全部工具。
@@ -73,8 +89,27 @@ MCP Server `figma-interaction-doc-engine` SHALL 只暴露 v2 Markdown 管道所�
 | `figma_probe_template` | 是（只读） | 渲染前体检项目模板结构，产出契约草案 |
 | `figma_compile_template` | 是（`write: true` 才写） | 把项目模板编译成库里的 4 个原子组件并回填 key |
 | `get_skill_requirements` | 否 | 返回 `{ requiredSkillVersion, engineVersion }`，供 skill Preflight 版本自检 |
+| `warmup_template_pack` | 是 | 预热模板包的库组件 key（4 部件 + 角色变体），把冷导入从渲染链路里摘出去 |
 
 已废弃的一代 YAML DSL 工具（`validate_dsl`、`dry_run_layout`、`generate_interaction_doc`、`replay_from_checkpoint`）SHALL NOT 出现在工具列表中。
+
+### Requirement: warmup_template_pack 预热库组件
+
+`warmup_template_pack` SHALL 按渲染同一套顺序定位模板包（支持显式 `path` / `project`），逐个导入其 `components`（存在的部件）与 `roleBlock.variantKeys` 的全部 key，并返回每个 key 的耗时与结果。
+
+跨文件导入冷态可达 8–20s+、热态毫秒级（插件会话内缓存）；本工具用于把这段冷成本从渲染调用里前移，避免长稿渲染撞宿主请求窗口。
+
+单 key 失败 SHALL NOT 中断其余 key 的导入；有失败时返回 `ok: false` 并给出处置建议（重新发布 / 检查插件挂载文件）。
+
+#### Scenario: 冷导入前先预热
+
+- **WHEN** 项目包 4 个部件与 7 个角色变体均可用，插件会话尚未导入过它们
+- **THEN** 返回 `warmed` 覆盖全部 key，且 `cold` 大于 0
+
+#### Scenario: 缺后端时明确报错
+
+- **WHEN** 未配置 v2Backend
+- **THEN** 返回 `V2_BACKEND_UNAVAILABLE`，SHALL NOT 假装预热成功
 
 #### Scenario: tools/list 只返回原生工具
 

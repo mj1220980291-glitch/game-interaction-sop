@@ -48,9 +48,9 @@ import {
   SECTION_TEMPLATE,
   SECTION_CHILD_NAMES,
   DEFAULT_BUBBLE_GRID,
-  ROLE_TEXT_ORDER,
-  ROLE_COLORS
+  ROLE_TEXT_ORDER
 } from './template-map.js';
+import { paintRoleTokens } from './role-paint.js';
 import {
   resolveTemplateConfig,
   resolvePackWithTrace,
@@ -96,6 +96,9 @@ import {
   type TextWriteResult
 } from './figma-client.js';
 import { stateBoldLength } from './state-line.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { SOFT_WARNING_CODES } from './ir.js';
 import type { DocIR, HardError, SoftWarning, SemanticCluster } from './ir.js';
 import { stampRenderedDoc } from './reconcile/layout.js';
@@ -374,6 +377,11 @@ export interface RenderResult {
    */
   bubbles?: BubbleRecord[];
   /**
+   * 阶段耗时（仅多部件路径）。撞宿主 60s 时用它定位是哪一段吃掉了时间，
+   * 不要靠猜「是不是角色标签拖慢的」。
+   */
+  timings?: { totalMs: number; stages: Array<{ name: string; ms: number }> };
+  /**
    * 配图槽清单（path / 章节 / 簇 / 序号 / 描述 / 节点 id）。
    * 簇配图的 `"NN/C/K"` 键要人工数顺序，这份清单是「占位 ↔ 源画板」映射底表。
    */
@@ -619,6 +627,7 @@ export async function renderV2MarkdownToFigma(
     let rootInstanceId: string | undefined;
     let partsLayout: PartsDocLayout | undefined;
     let partsSummary: PartsSummary | undefined;
+    let partsTimings: { totalMs: number; stages: Array<{ name: string; ms: number }> } | undefined;
     let resolvedRoleBlock: ResolvedRoleBlock | undefined;
     const partsPack = packResolution.hit?.pack;
     try {
@@ -630,7 +639,7 @@ export async function renderV2MarkdownToFigma(
         figures,
         (id) => { rootInstanceId = id; },   // set as soon as root is created
         (w) => roleWarnings.push(w),
-        (layout, summary) => { partsLayout = layout; partsSummary = summary; },
+        (layout, summary, timings) => { partsLayout = layout; partsSummary = summary; partsTimings = timings; },
         packResolution,
         { x: placement.x, y: placement.y },
         (info) => { resolvedRoleBlock = info; },
@@ -766,6 +775,7 @@ export async function renderV2MarkdownToFigma(
       ...(resolvedRoleBlock ? { resolvedRoleBlock } : {}),
       ...(bubbles.length > 0 ? { bubbles } : {}),
       ...(figureSlots.length > 0 ? { figureSlots } : {}),
+      ...(partsTimings ? { timings: partsTimings } : {}),
       errors: [],
       warnings: [
         ...parsed.warnings,
@@ -1020,6 +1030,57 @@ export async function reconcileWithRetry(
  * 10 秒是 figma-console 自己的重连预算，不归我们调；放宽它只会让失败更慢。
  * 注意判据看的是**整轮错误 message**，`[fill.chapter1]` 这类阶段前缀不影响是否重试。
  */
+/**
+ * `template.componentKey` 冒烟：确认这个 key 在当前库里真的能取到。
+ *
+ * 为什么要独立超时：key 不可用时 `importComponentByKeyAsync` 不会立刻抛，而是一直
+ * 挂着，直接把宿主的 60s 请求窗口耗光（真机 2026-11-26：全零 key 卡了整整一轮，
+ * 调用方只看到「请求超时」，拿不到任何结论）。超时按「不可用」处理——假的 key
+ * 不该让一次渲染白等一分钟。
+ */
+async function smokeComponentKey(
+  backend: FigmaBackend,
+  componentKey: string,
+  timeoutMs = 10000
+): Promise<void> {
+  if (typeof backend.importComponentByKey !== 'function') return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(Object.assign(new Error(`冒烟超时（${timeoutMs}ms 未返回）`), { kind: 'timeout' }));
+    }, timeoutMs);
+  });
+  try {
+    await Promise.race([backend.importComponentByKey(componentKey), guard]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * 阶段耗时写盘（覆盖同一份文件，只留最近一次）。
+ *
+ * 位置在引擎自己家目录，不污染项目：`~/.game-interaction-sop/render-timings.json`。
+ * 失败不抛——测速是辅助手段，不能让它把渲染搞挂。
+ */
+function persistTimings(
+  title: string,
+  timings: { totalMs: number; stages: Array<{ name: string; ms: number }> } | undefined
+): void {
+  if (!timings) return;
+  try {
+    const dir = join(homedir(), '.game-interaction-sop');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'render-timings.json'),
+      JSON.stringify({ title, at: new Date().toISOString(), ...timings }, null, 2),
+      'utf8'
+    );
+  } catch {
+    /* 写不进去就算了 */
+  }
+}
+
 async function renderWithRetry(
   run: () => Promise<RenderResult>,
   opts: { attempts?: number; delayMs?: number; sleep?: (ms: number) => Promise<void> } = {}
@@ -1221,7 +1282,11 @@ export async function renderInner(
   figures: FigureState,
   onRootCreated?: (id: string) => void,
   report?: (w: SoftWarning) => void,
-  onPartsLayout?: (layout: PartsDocLayout, summary: PartsSummary) => void,
+  onPartsLayout?: (
+    layout: PartsDocLayout,
+    summary: PartsSummary,
+    timings?: { totalMs: number; stages: Array<{ name: string; ms: number }> }
+  ) => void,
   /**
    * 入口解析好的模板包。`undefined` = 交给这里自己查（老调用方）；
    * 传进来的 `hit` 为空即「确认没有包」，此时**不再**回查——否则会把机器上
@@ -1284,6 +1349,29 @@ export async function renderInner(
   const partsReady = packHit !== undefined;
   process.stderr.write(`[render] render mode: ${partsReady ? 'parts' : 'legacy'}\n`);
   if (packHit && partsReady) {
+    // 多部件路径用不到 `template.componentKey`，但**调用方显式给的 key** 是意图：
+    // 写错必须报，不能因为这条路径不读它就静默渲出一份文档（真机 2026-11-26：
+    // 全零 key 照样渲染成功，还因为重试在页上留了两份）。
+    //
+    // 只冒烟「本次入参带来的 key」：`~/.game-interaction-sop/template.json` 里那份
+    // 是老单件模板的遗留 key，parts 路径根本不读它；跟着冒烟只会让有包的项目
+    // 被一份过时的全局配置卡死（真机同一天踩到：29a36b6c 挂起 >30s）。
+    if (input.template?.componentKey) {
+      try {
+        await smokeComponentKey(backend, input.template.componentKey);
+      } catch (e) {
+        const err = e as Error & { code?: string; kind?: string };
+        throw Object.assign(
+          new Error(
+            `template.componentKey 不可用（${input.template.componentKey}）：${err.message}` +
+              (err.kind === 'timeout'
+                ? '；key 确认无误时先查 Figma 连接（插件是否挂在目标文件）'
+                : '；用 figma_compile_template(phase="verify") 核验 key')
+          ),
+          { code: 'V2_TEMPLATE_KEY_STALE', details: { componentKey: input.template.componentKey } }
+        );
+      }
+    }
     const partsResult = await renderFromParts({
       ir,
       pack: packHit.pack,
@@ -1297,11 +1385,14 @@ export async function renderInner(
       ...(onRootCreated ? { onRootCreated } : {})
     });
     for (const w of partsResult.warnings) report?.(w);
+    // 阶段耗时落盘：撞宿主 60s 时响应拿不回来，但引擎仍在跑——只有写文件才能事后
+    // 看清是哪一段慢（真机 2026-11-26：连着两次超时，全靠猜）。
+    persistTimings(ir.header.title, partsResult.timings);
     figures.placed += partsResult.summary.figuresPlaced;
     figures.placeholders += partsResult.summary.figuresPlaceholder;
     collect?.onBubbles?.(partsResult.bubbles);
     collect?.onFigureSlots?.(partsResult.figureSlots);
-    onPartsLayout?.(partsResult.layout, partsResult.summary);
+    onPartsLayout?.(partsResult.layout, partsResult.summary, partsResult.timings);
     return partsResult.rootId;
   }
 
@@ -3206,40 +3297,8 @@ async function pushTitleClearOfNumber(
   await backend.moveNode(title.id, title.x + delta, title.y);
 }
 
-/** 职能标记 token：`@GUI` `@程序` … 与 `ROLE_COLORS` 的键一致。 */
-const ROLE_TOKEN_RE = new RegExp(`(?:${Object.keys(ROLE_COLORS).join('|')})`, 'g');
-
-/**
- * 文本里 `@职能` 的区间与颜色。
- *
- * 蛋仔这类把职能写在条目句尾的模板，原稿里 `@GUI` 是带色的字。渲染是把 md 的
- * 整行写进同一个 TEXT 节点，写 characters 会把原有字符样式全部冲掉，所以写完
- * 再按区间把颜色补上。
- */
-export function roleColorRanges(
-  text: string
-): Array<{ start: number; end: number; color: string }> {
-  const out: Array<{ start: number; end: number; color: string }> = [];
-  for (const m of text.matchAll(ROLE_TOKEN_RE)) {
-    const color = ROLE_COLORS[m[0]];
-    if (!color || m.index === undefined) continue;
-    out.push({ start: m.index, end: m.index + m[0].length, color });
-  }
-  return out;
-}
-
-/** 给簇里每条正文补上 `@职能` 的颜色。 */
-async function paintRoleTokens(backend: FigmaBackend, clusterId: string): Promise<void> {
-  if (typeof backend.setTextRangeFills !== 'function') return;
-  const { nodes } = await backend.scanSubtree(clusterId, 400);
-  const updates: Array<{ nodeId: string; ranges: ReturnType<typeof roleColorRanges> }> = [];
-  for (const n of nodes) {
-    if (n.type !== 'TEXT' || !n.characters) continue;
-    const ranges = roleColorRanges(n.characters);
-    if (ranges.length > 0) updates.push({ nodeId: n.id, ranges });
-  }
-  if (updates.length > 0) await backend.setTextRangeFills(updates);
-}
+/** `@职能` 上色：与声明化多部件渲染共用一份实现。 */
+export { roleColorRanges } from './role-paint.js';
 
 /**
  * 角标与簇标题按中线对齐。

@@ -51,8 +51,21 @@ TBD - created by archiving change template-contract-and-probe. Update Purpose af
 - **WHEN** 模板包的 `numberBadge` 值为 `triangle`
 - **THEN** 解析 SHALL 返回错误，列出合法取值，且 SHALL NOT 回落缺省
 
-### Requirement: 归一化模板由 4 个部件组成
+### Requirement: 显式 componentKey 必须先冒烟
 
+调用方在 `template.componentKey` 里显式给出的库组件 key SHALL 在写入画布前先做一次导入冒烟，SHALL 使用独立超时（默认 10s）。冒烟失败或超时 SHALL 返回 `V2_TEMPLATE_KEY_STALE`，SHALL NOT 回落到项目模板包继续渲染。
+
+冒烟 SHALL 只针对**本次入参**里的 key：环境变量 / `~/.game-interaction-sop/template.json` 里的历史 key 在多部件路径下不被读取，SHALL NOT 因此阻断渲染。
+
+#### Scenario: 无效 key 快速失败
+- **WHEN** `template.componentKey` 是不存在的 key，且项目有可用模板包
+- **THEN** 渲染 SHALL 在约 10s 内返回 `V2_TEMPLATE_KEY_STALE`，页面上 SHALL 没有任何新增节点
+
+#### Scenario: 过时的全局配置不阻断
+- **WHEN** 用户级配置里留着已失效的旧 key，而项目模板包命中
+- **THEN** 渲染 SHALL 正常进行（多部件路径不读该 key），SHALL NOT 报 `V2_TEMPLATE_KEY_STALE`
+
+### Requirement: 归一化模板由 4 个部件组成
 归一化模板 SHALL 由 4 个可独立导入的部件构成：`top`（顶部）、`chapter`（章节）、`cluster`（簇）、`footer`（结尾，可选）。
 
 每个部件 SHALL 有自己的库组件 key；引擎 SHALL NOT 依赖「在组件集里按名字找变体」的方式定位部件。

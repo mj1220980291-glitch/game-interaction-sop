@@ -82,15 +82,15 @@ Phase 2 完成（Markdown 已保存、`validate_phase1_signoff` 返回 ok）+ Ph
 
 0. **先确认引擎工具在不在**：工具列表里没有 `get_skill_requirements` / `render_v2_markdown_to_figma`，连代理的 `figma_*` 也没有 → 这是 **MCP 进程级失败**，不是插件、不是模板、不是 Markdown。别让用户重开插件，直接按 `packages/figma-mcp-server/docs/INSTALL.md` 的「引擎 MCP 在 host 里连接失败」定位（两种典型：`spawn npx ENOENT` / 9223 被独立 `figma-console` 条目占着）。工具在、只是调用报错，才继续下一步
 1. 先跑 `figma_list_open_files`。返回 `No files connected`、目标文件不在列表里，或渲染返回 `V2_BACKEND_UNAVAILABLE` / `V2_TARGET_FILE_UNREACHABLE`，都算连不上
-2. **优先让用户在目标文件里启动这个社区插件**，一次给全链接，不要只描述：
+2. **优先引导用户在 Figma 网页端打开目标文件并启动这个社区插件**，一次给全链接，不要只描述：
 
    ```
-   请在目标文件（<文件名>）里启动这个插件：
+   请优先在 Figma 网页端打开目标文件（<文件名>），并启动这个插件：
    https://www.figma.com/community/plugin/1695400514520991057
    ```
 
-   关键点要一起说：**它可以在网页端启动，不需要安装 Figma 客户端**；启动后窗口保持打开，连接建立期间别关
-3. 该插件因版本/权限原因起不来，才回退到本地 Desktop Bridge（Figma 桌面端 → Plugins → Development → Figma Desktop Bridge）
+   关键点要一起说：**优先用网页端启动（不用装 Figma 客户端）**；启动后窗口保持打开，连接建立期间别关，并确保桌面端没有同时挂着同一个文件的插件（避免 `Connection replaced` 抢连）
+3. 网页端该插件因版本/权限原因起不来，才回退到本地 Desktop Bridge（Figma 桌面端 → Plugins → Development → Figma Desktop Bridge）
 4. 报错里出现 `ws://localhost:923x` 且 x 每重启一次 +1，或用 `figma_get_status` 看到 `portFallbackUsed: true`：这是**端口漂移**（旧引擎进程没退、僵尸占满 9223–9232），不是插件问题。处理办法见 `packages/figma-mcp-server/docs/INSTALL.md` 的「重启引擎后 Bridge『坏了』」，不要反复重开插件
    - 0.3.3 起引擎会自己抢回 9223 并重拉子进程；仍失败时渲染返回 `E_BRIDGE_PORT_CONFLICT`，`details.bridge` 里有 `port / holderPid / enginePid / supervisorPid`，照着清理即可
    - `get_skill_requirements` 的 `bridge.fallback = true` 时，**不要**判定成几何或模板缺陷：render 本身不可用，先修端口

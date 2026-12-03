@@ -56,6 +56,8 @@ import {
 } from '../v2/template/pack-write.js';
 import type { BlockDecl, SlotDecl } from '../v2/template/layout-schema.js';
 import { checkPhase1Signoff } from '../v2/phase1-signoff.js';
+import { parseOptsFor } from '../v2/capability-contract.js';
+import { retryTransient } from './retry.js';
 import { ENGINE_VERSION, REQUIRED_SKILL_VERSION } from '../v2/version.js';
 
 export { ENGINE_VERSION, REQUIRED_SKILL_VERSION };
@@ -353,27 +355,40 @@ export function buildNativeTools(opts: CreateServerOptions = {}): NativeToolDef[
     tool: {
       name: 'validate_v2_markdown',
       description:
-        '校验 v2 Markdown 是否通过强校验。不调用 Figma。返回 ok/errors/warnings/ir。',
+        '校验 v2 Markdown 是否通过强校验。不调用 Figma。返回 ok/errors/warnings/ir。' +
+        '硬校验口径按项目模板包放宽（蛋仔无总览、职能写句尾；燕云无总览），' +
+        '与渲染同一套判定；返回体带 `pack` 说明本次用了哪份包。',
       inputSchema: V2_VALIDATE_INPUT_SCHEMA as unknown as Tool['inputSchema']
     },
     handler: async (args) => {
       try {
         const markdown = String(args?.markdown ?? '');
-        const r = parseV2(markdown);
+        // 单包项目里，md 的硬校验必须跟着模板包走。以前固定按官方 1:14 判，
+        // 蛋仔 / 燕云的合规稿会被报「缺设计总览」「簇缺 @角色行」，把改稿引到错方向。
+        const resolution = resolvePackWithTrace();
+        const pack = resolution.hit
+          ? {
+              path: resolution.hit.path,
+              origin: resolution.hit.origin,
+              capabilities: resolution.hit.pack.capabilities
+            }
+          : undefined;
+        const r = parseV2(markdown, resolution.hit ? parseOptsFor(resolution.hit.pack.capabilities) : undefined);
+        const withPack = pack ? { ...r, pack } : r;
         if (args?.phase1Signoff !== undefined) {
           const signoff = checkPhase1Signoff(args.phase1Signoff);
           if (!signoff.ok) {
             return jsonResult({
-              ...r,
+              ...withPack,
               ok: false,
               errors: [...r.errors, ...signoff.errors],
               warnings: [...r.warnings, ...signoff.warnings],
               phase1Signoff: { ok: false, errors: signoff.errors }
             });
           }
-          return jsonResult({ ...r, phase1Signoff: { ok: true, warnings: signoff.warnings } });
+          return jsonResult({ ...withPack, phase1Signoff: { ok: true, warnings: signoff.warnings } });
         }
-        return jsonResult(r);
+        return jsonResult(withPack);
       } catch (e) {
         return errorResult(ServerErrorCodes.INTERNAL_ERROR, (e as Error).message);
       }
@@ -813,6 +828,133 @@ export function buildNativeTools(opts: CreateServerOptions = {}): NativeToolDef[
     }
   };
 
+  /**
+   * 模板包预热：把渲染要用的库组件 key 先导一遍。
+   *
+   * 为什么要单独一个工具：跨文件 `importComponentByKeyAsync` **冷导入**实测
+   * 8–20s+，热了之后 3–25ms（插件会话内缓存）。冷态直接渲染 2 章 6 簇，光
+   * 导入就能吃掉整个宿主请求窗口（≈60s），表现为「只写一半」或直接超时。
+   * 预热一次之后，同会话的渲染是秒级（实测 2.4s）。
+   */
+  const warmupTemplatePackTool: NativeToolDef = {
+    tool: {
+      name: 'warmup_template_pack',
+      description:
+        '【会 import 组件，不写画布】把某份模板包要用的库组件 key 先预热一遍（4 个部件 + 全部角色变体）。' +
+        '跨文件 import 冷态 8–20s+、热态毫秒级；长稿渲染撞 60s 前先跑它，把冷导入从渲染链路里摘出去。' +
+        '不传 path 时按渲染同一套顺序查找包。返回：{ ok, pack, warmed:[{label,key,ms,ok,err?}], totalMs, cold, slow[] }。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '模板包绝对路径；不给则按渲染查找顺序定位' },
+          project: {
+            type: 'string',
+            description: '项目名（等价于 GISOP_PROJECT），用于命中 <project>.json 候选'
+          }
+        }
+      } as unknown as Tool['inputSchema']
+    },
+    handler: async (args) => {
+      try {
+        const pathArg = typeof args?.path === 'string' ? args.path : undefined;
+        const project = typeof args?.project === 'string' ? args.project : undefined;
+
+        let pack;
+        let located: { path: string; origin: string };
+        if (pathArg) {
+          const parsed = parseTemplatePack(JSON.parse(readFileSync(pathArg, 'utf-8')));
+          if (!parsed.ok) {
+            return jsonResult({
+              ok: false,
+              code: 'V2_TEMPLATE_PACK_INVALID',
+              path: pathArg,
+              errors: parsed.errors
+            });
+          }
+          pack = parsed.pack;
+          located = { path: pathArg, origin: 'explicit' };
+        } else {
+          const env = project ? { ...process.env, GISOP_PROJECT: project } : process.env;
+          const resolution = resolvePackWithTrace({ env });
+          if (!resolution.hit) {
+            return jsonResult({
+              ok: false,
+              code: 'V2_TEMPLATE_PACK_MISSING',
+              candidates: resolution.candidates,
+              ...(resolution.disabledByEnv ? { disabledByEnv: true } : {})
+            });
+          }
+          pack = resolution.hit.pack;
+          located = { path: resolution.hit.path, origin: resolution.hit.origin };
+        }
+
+        const backend = opts.v2Backend;
+        if (!backend?.importComponentByKey) {
+          return errorResult(
+            ServerErrorCodes.V2_BACKEND_UNAVAILABLE,
+            '预热需要 Figma 后端（importComponentByKey）；先确认插件挂在目标文件。'
+          );
+        }
+
+        const targets: Array<{ label: string; key: string }> = [];
+        const comps = pack.components;
+        for (const role of ['top', 'chapter', 'cluster', 'footer'] as const) {
+          const key = comps[role];
+          if (typeof key === 'string' && key !== '') targets.push({ label: role, key });
+        }
+        for (const [role, key] of Object.entries(pack.roleBlock?.variantKeys ?? {})) {
+          if (typeof key === 'string' && key !== '') targets.push({ label: `role:${role}`, key });
+        }
+
+        const warmed: Array<{ label: string; key: string; ms: number; ok: boolean; err?: string }> = [];
+        const startedAt = Date.now();
+        for (const target of targets) {
+          const t0 = Date.now();
+          try {
+            // 单 key 也吃一次连接抖动：同文件被另一个插件实例顶掉时，
+            // `importComponentByKeyAsync` 会以 `Connection replaced` 失败（真机 2026-12-01）。
+            await retryTransient(() => backend.importComponentByKey!(target.key), {
+              attempts: 2,
+              delayMs: 1500,
+              log: (m) => process.stderr.write(`[warmup] ${m}\n`)
+            });
+            warmed.push({ ...target, ms: Date.now() - t0, ok: true });
+          } catch (e) {
+            warmed.push({
+              ...target,
+              ms: Date.now() - t0,
+              ok: false,
+              err: String((e as Error)?.message ?? e).slice(0, 160)
+            });
+          }
+        }
+        const failed = warmed.filter((w) => !w.ok);
+        const slow = warmed.filter((w) => w.ok && w.ms > 3000).map((w) => w.label);
+        return jsonResult({
+          ok: failed.length === 0,
+          pack: {
+            path: located.path,
+            origin: located.origin,
+            ...(pack.project ? { project: pack.project } : {})
+          },
+          warmed,
+          totalMs: Date.now() - startedAt,
+          cold: warmed.filter((w) => w.ok && w.ms > 1000).length,
+          slow,
+          ...(failed.length > 0
+            ? {
+                suggestion:
+                  '有 key 导入失败/超时：先在库文件里重新发布相关组件，再重跑本工具；' +
+                  '仍失败就查插件是否挂在目标文件（跨文件 import 需要库可访问）。'
+              }
+            : {})
+        });
+      } catch (e) {
+        return errorResult(ServerErrorCodes.INTERNAL_ERROR, (e as Error).message);
+      }
+    }
+  };
+
   const auditTemplatePackTool: NativeToolDef = {
     tool: {
       name: 'audit_template_pack',
@@ -1104,6 +1246,7 @@ export function buildNativeTools(opts: CreateServerOptions = {}): NativeToolDef[
     probeTemplateTool,
     compileTemplateTool,
     getSkillRequirementsTool,
+    warmupTemplatePackTool,
     auditTemplatePackTool,
     confirmTemplateLayoutTool
   ];

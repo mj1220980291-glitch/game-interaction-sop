@@ -14,7 +14,7 @@
     "badgeSlot": "container",
     "numberBadge": "instance",
     "roleAnnotation": "inline-suffix",
-    "figure": "none",
+    "figure": "named-group",
     "hiddenPool": "reuse",
     "column": "right"
   },

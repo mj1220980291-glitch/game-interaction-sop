@@ -43,6 +43,7 @@ import { retryTransient } from '../../../server/retry.js';
 import { findRoleBlockBody, parseRoleBullet, roleOfVariantName, type RoleBlockRuntime } from '../../role-block.js';
 import { isFigureSlotBullet, stripImageBulletPrefix } from '../../reconcile/stamp.js';
 import { withInlineRoleSuffix } from '../../role-suffix.js';
+import { paintRoleTokens } from '../../role-paint.js';
 import {
   clusterItems,
   type PartsClusterLayout,
@@ -102,6 +103,11 @@ export interface PartsRenderResult {
   bubbles: BubbleRecord[];
   /** 配图槽清单：占位 ↔ 源画板人工映射的底表（E7）。 */
   figureSlots: FigureSlotRecord[];
+  /**
+   * 阶段耗时（毫秒）。渲染撞宿主 60s 时，靠它定位是哪一段吃掉了时间——
+   * 不要靠猜：簇数、职能标签数、配图数都可能是主因。
+   */
+  timings?: { totalMs: number; stages: Array<{ name: string; ms: number }> };
   summary: {
     sectionCount: number;
     clusterCount: number;
@@ -132,8 +138,17 @@ function fail(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
 
+/**
+ * 阶段耗时收集点。渲染是「一次调用跑完整篇」，撞宿主 60s 时没有分段可看，
+ * 只能靠这张表定位（真机 2026-11-26：燕云满稿超时，猜了三轮都不准）。
+ *
+ * 只记录当前这次渲染——调用进来时由 `renderFromParts` 装上，结束即清空。
+ */
+let activeTrace: Array<{ name: string; ms: number }> | undefined;
+
 /** 给每一步加上阶段前缀：真机出错时能直接看出是哪一步。 */
 async function stage<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const startedAt = Date.now();
   try {
     return await fn();
   } catch (e) {
@@ -141,6 +156,8 @@ async function stage<T>(name: string, fn: () => Promise<T>): Promise<T> {
     throw Object.assign(new Error(`[${name}] ${err.message}`), {
       ...(err.code ? { code: err.code } : {})
     });
+  } finally {
+    activeTrace?.push({ name, ms: Date.now() - startedAt });
   }
 }
 
@@ -180,7 +197,44 @@ function retriedReads(backend: FigmaBackend): FigmaBackend {
   }) as FigmaBackend;
 }
 
+/**
+ * 一次渲染 = 一次调用。失败时把本轮已建出来的节点收拾干净再抛。
+ *
+ * 宿主超时 / 连接抖动会触发整轮重试（`renderWithRetry`），不清理就会在页上叠出
+ * 第二份完整文档（真机 2026-11-26：连续两次超时各留一份）。
+ */
 export async function renderFromParts(input: PartsRenderInput): Promise<PartsRenderResult> {
+  const trace: Array<{ name: string; ms: number }> = [];
+  const created: string[] = [];
+  const startedAt = Date.now();
+  activeTrace = trace;
+  try {
+    const result = await renderFromPartsInner(input, created);
+    return { ...result, timings: { totalMs: Date.now() - startedAt, stages: trace } };
+  } catch (e) {
+    await discardCreated(input.backend, created);
+    throw e;
+  } finally {
+    activeTrace = undefined;
+  }
+}
+
+/** 倒序删本轮创建的节点；删不掉只是留下半成品，不能盖住原始错误。 */
+async function discardCreated(backend: FigmaBackend, created: string[]): Promise<void> {
+  if (created.length === 0 || typeof backend.deleteNodes !== 'function') return;
+  for (const id of [...created].reverse()) {
+    try {
+      await backend.deleteNodes([id]);
+    } catch {
+      /* 已随父节点一起删掉 / 桥抖动：忽略 */
+    }
+  }
+}
+
+async function renderFromPartsInner(
+  input: PartsRenderInput,
+  created: string[]
+): Promise<PartsRenderResult> {
   const { ir, pack } = input;
   const backend = retriedReads(input.backend);
   if (!pack.components.top || !pack.components.chapter || !pack.components.cluster) {
@@ -218,21 +272,27 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
   let chapterImagesPlaced = 0;
   let placeholdersUsed = 0;
 
-  const top = await stage('instantiate.top', () =>
-    instantiate(backend, pack.components.top!, ir.header.title, input.pageId)
-  );
+  const top = await stage('instantiate.top', async () => {
+    const node = await instantiate(backend, pack.components.top!, ir.header.title, input.pageId);
+    created.push(node.id);
+    return node;
+  });
   const chapters: NodeInfo[] = [];
   for (let i = 0; i < ir.sections.length; i += 1) {
     chapters.push(
-      await stage(`instantiate.chapter${i + 1}`, () =>
-        instantiate(backend, pack.components.chapter!, `界面说明${i + 1}`, input.pageId)
-      )
+      await stage(`instantiate.chapter${i + 1}`, async () => {
+        const node = await instantiate(backend, pack.components.chapter!, `界面说明${i + 1}`, input.pageId);
+        created.push(node.id);
+        return node;
+      })
     );
   }
   const footer = pack.components.footer
-    ? await stage('instantiate.footer', () =>
-        instantiate(backend, pack.components.footer!, '结尾', input.pageId)
-      )
+    ? await stage('instantiate.footer', async () => {
+        const node = await instantiate(backend, pack.components.footer!, '结尾', input.pageId);
+        created.push(node.id);
+        return node;
+      })
     : undefined;
 
   const topInfo = await backend.getNodeInfo(top.id);
@@ -270,6 +330,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
     if (backend.setNodePaint) {
       await backend.setNodePaint({ nodeId: frame.id, fill: docBackground ?? '#FFFFFF' });
     }
+    created.push(frame.id);
     return frame;
   });
 
@@ -295,6 +356,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
             width: containerWidth,
             height: 1
           });
+          created.push(frame.id);
           if (inner) await backend.reparentNode({ nodeId: frame.id, newParentId: inner.id });
           await backend.setAutoLayout!({
             nodeId: frame.id,
@@ -330,6 +392,7 @@ export async function renderFromParts(input: PartsRenderInput): Promise<PartsRen
           width: contentWidth,
           height: footerGap
         });
+        created.push(frame.id);
         if (backend.clearFills) await backend.clearFills([frame.id]);
         return frame;
       });
@@ -1138,6 +1201,9 @@ async function fillChapter(
       // 同一棵簇子树要扫两遍：一遍算版面清单，一遍补灰板和占位文案。
       // 合成一次——4000 节点的簇一次扫描就是 1.7s 级，翻倍直接顶到超时线。
       const { nodes: clusterNodes } = await backend.scanSubtree(node.id, 20000);
+      // 句尾职能上色：旧单件路径一直有，声明化路径漏了，蛋仔稿的 `@GUI` 会写成黑字。
+      // 复用这次版面扫描的结果，不额外扫一遍。
+      if (roleBlocks === 'suffix') await paintRoleTokens(backend, node.id, clusterNodes);
       const layout = await collectClusterLayout(backend, node, effective, clusterNodes, ctx.roleBlocks);
       clusters.push(layout);
       // `instance` 形态：序号实例在每个说明块（簇）的标题行，按 numbering 写簇序号。
