@@ -397,6 +397,12 @@ export interface FigmaBackend {
   resizeNode?(nodeId: string, width: number, height: number): Promise<void>;
 
   /**
+   * 只改宽度、保持高度随内容自适应（HUG）。
+   * 跨模板复用「职能标记」卡片时，卡片原型可能比当前模板说明栏更宽（如官方 1231px vs 蛋仔 872px）。
+   */
+  resizeWidthHugHeight?(nodeId: string, width: number): Promise<void>;
+
+  /**
    * 改 TEXT 的自适应模式。
    *
    * 配图占位文案的框是模板给的定宽单行，写入长描述会被省略号截掉；改成

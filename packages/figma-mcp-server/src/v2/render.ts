@@ -2580,6 +2580,18 @@ async function appendBulletsInOrder(
 ): Promise<AppendedBullets> {
   const out: AppendedBullets = { textUpdates: [], images: [] };
   let pending: string[] = [];
+  let targetRoleWidth: number | null | undefined;
+  const resolveTargetRoleWidth = async (): Promise<number | null> => {
+    if (targetRoleWidth !== undefined) return targetRoleWidth;
+    if (!p.protoBulletId || typeof backend.resizeWidthHugHeight !== 'function') {
+      targetRoleWidth = null;
+      return null;
+    }
+    const info = await backend.getNodeInfo(p.protoBulletId);
+    const w = info.absoluteBoundingBox?.width;
+    targetRoleWidth = typeof w === 'number' && w > 0 ? w : null;
+    return targetRoleWidth;
+  };
 
   const flushRules = async () => {
     if (pending.length === 0 || !p.protoBulletId) {
@@ -2635,6 +2647,13 @@ async function appendBulletsInOrder(
             parentId: p.parentId,
             name: instanceName
           });
+      // 跨模板复用「职能标记」卡片（如官方 1231px 卡片插进蛋仔 872px 说明栏）时，
+      // 按正文原型宽度收窄卡片并保持高度 HUG，防止卡片撑破簇与根帧右边界。
+      const fitW = await resolveTargetRoleWidth();
+      const instW = instance.absoluteBoundingBox?.width;
+      if (fitW && instW && instW > fitW + 1) {
+        await backend.resizeWidthHugHeight!(instance.id, fitW);
+      }
       const bodyId = await findRoleBlockBody(
         backend,
         instance.id,

@@ -913,6 +913,18 @@ export function buildFigmaConsoleBackend(client: Client, fileKey?: string): Figm
       `, 15000);
     },
 
+    async resizeWidthHugHeight(nodeId, width) {
+      await run(`
+        const n = await figma.getNodeByIdAsync(${JSON.stringify(nodeId)});
+        if (!n) throw new Error('resizeWidthHugHeight: node not found: ' + ${JSON.stringify(nodeId)});
+        if (typeof n.resize === 'function') n.resize(${width}, Math.max(n.height || 1, 1));
+        if ('layoutSizingVertical' in n && n.layoutMode && n.layoutMode !== 'NONE') {
+          n.layoutSizingVertical = 'HUG';
+        }
+        return null;
+      `, 15000);
+    },
+
     async setTextAutoResize({ nodeId, mode }) {
       await run(`
         const n = await figma.getNodeByIdAsync(${JSON.stringify(nodeId)});
